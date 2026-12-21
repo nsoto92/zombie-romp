@@ -1,0 +1,12 @@
+# Godot 4 editor cache and imported assets
+.godot/
+
+# Exported builds
+export/
+build/
+
+# macOS
+.DS_Store
+
+# Godot export presets can contain signing details
+export_presets.cfg

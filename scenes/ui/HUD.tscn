@@ -1,0 +1,14 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scenes/ui/Hearts.gd" id="1_hearts"]
+
+[node name="HUD" type="CanvasLayer"]
+
+[node name="Hearts" type="Label" parent="."]
+offset_left = 24.0
+offset_top = 16.0
+offset_right = 324.0
+offset_bottom = 72.0
+theme_override_font_sizes/font_size = 40
+text = "♥ ♥ ♥ "
+script = ExtResource("1_hearts")
