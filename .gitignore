@@ -8,5 +8,6 @@ build/
 # macOS
 .DS_Store
 
-# Godot export presets can contain signing details
-export_presets.cfg
+# export_presets.cfg IS tracked on purpose, so a clean clone can build.
+# If Android signing or a keystore is ever added, move those values into
+# a local override and reconsider.
