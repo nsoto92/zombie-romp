@@ -5,15 +5,17 @@ A third-person 3D action-platformer in the spirit of Super Mario Odyssey: themed
 Built for a 6-year-old to play.
 Ships to **Windows PC with Xbox controllers**; developed and tested on macOS.
 
-Working name - rename freely.
+Working name - rename freely, ideally let him name it.
 
 ## Design rules
 
 These are deliberate and should survive refactors.
+If a change breaks one of these, the change is wrong, not the rule.
 
 - **No game over and no lost progress.**
   Three hearts, brief invulnerability after a hit, and running out returns the player to the last checkpoint with hearts refilled.
   Nothing else is lost.
+  Losing progress is the fastest way to end a play session in tears.
 - **No gore.**
   Bonked zombies burst into particles and vanish.
 - **Controller first.**
@@ -21,6 +23,8 @@ These are deliberate and should survive refactors.
   Keyboard exists for development convenience, not as the real control scheme.
 - **Forgiving movement.**
   Coyote time, jump buffering and a faster fall than rise are all tuned generously on purpose.
+- **Readable at a glance.**
+  A six-year-old should always be able to tell what is dangerous, where to go, and what just happened to them.
 
 ## Toolchain
 
@@ -31,6 +35,9 @@ Verified working as of 2026-12-21:
 | Godot | 4.8.stable | `brew install --cask godot`, CLI at `/opt/homebrew/bin/godot` |
 | Blender | 5.3.1 | `brew install --cask blender`, CLI at `/opt/homebrew/bin/blender` |
 | git-lfs | 3.8.1 | Tracks models, textures and audio. See `.gitattributes`. |
+
+Renders on Metal 3.2 with the Forward+ renderer on an M1 Pro.
+Godot 4.8 uses native Metal rather than MoltenVK, so Apple Silicon gets the full renderer and not a fallback.
 
 ### Blender `.blend` import gotcha
 
@@ -43,6 +50,37 @@ Godot's editor setting `filesystem/import/blender/blender_path` must point at th
 Both `/Applications/Blender.app` and `/Applications/Blender.app/Contents/MacOS` are rejected as invalid.
 This is a per-machine editor setting, not project state, so every new machine needs it set again.
 With it set, `.blend` files import directly through glTF with no manual export step.
+
+## Commands
+
+```sh
+# Play it
+godot --path .
+
+# Open the editor
+godot -e --path .
+
+# Headless end-to-end check (exits non-zero on failure)
+godot --headless --path . res://tests/SliceCheck.tscn
+
+# Reimport assets without opening the editor
+godot --headless --import --path .
+
+# Build the Windows executable
+godot --headless --path . --export-release "Windows Desktop" export/windows/ZombieRomp.exe
+```
+
+## Controls
+
+| Action | Keyboard | Xbox |
+| --- | --- | --- |
+| Move | WASD | Left stick |
+| Camera | Arrow keys | Right stick |
+| Jump | Space | A |
+| Attack | J | X |
+
+Keyboard cannot produce partial stick deflection, so **movement and camera feel cannot be judged from it**.
+Plug an Xbox controller into the Mac over USB before tuning any movement value.
 
 ## Layout
 
@@ -58,47 +96,161 @@ tests/                    Headless end-to-end checks
 assets/                   CC0 art and audio, tracked by git-lfs
 ```
 
-## Controls
+---
 
-| Action | Keyboard | Xbox |
-| --- | --- | --- |
-| Move | WASD | Left stick |
-| Camera | Arrow keys | Right stick |
-| Jump | Space | A |
-| Attack | J | X |
+# Roadmap
 
-Keyboard cannot produce partial stick deflection, so **movement and camera feel cannot be judged from it**.
-Plug an Xbox controller into the Mac over USB before tuning any movement value.
+Phases are ordered by dependency, and within that by what gets a playable, enjoyable game in front of him soonest.
+Each phase has a **done when** line, because "feels better" is not a finish condition.
 
-## Local co-op later
+Do not start a phase before the one above it is done.
+The single biggest risk to this project is piling on content before the movement feels good.
 
-`PlayerInput` holds a `device` id and is the only thing that reads the `Input` singleton.
-`device = -1` means keyboard plus any gamepad, the single-player default.
-Adding player two means instancing a second `PlayerInput` with a real id from `Input.get_connected_joypads()` and giving it to a second player node.
-No controller code changes.
+## Phase 0 - Toolchain and vertical slice
 
-## Commands
+**Status: complete.**
 
-```sh
-# Open the editor
-godot --path .
+Prove every tool in the chain works before investing in anything.
 
-# Run the game
-godot --path . res://scenes/levels/TestLevel.tscn
+- [x] Godot 4.8, Blender 5.3.1, git-lfs installed and verified
+- [x] Project scaffolded with Jolt physics and d3d12 Windows driver
+- [x] Third-person controller with camera-relative movement, coyote time, jump buffer, variable jump height
+- [x] `PlayerInput` wrapper holding a device id, so co-op later is not a rewrite
+- [x] Zombie that paths with `NavigationAgent3D` and poofs when bonked
+- [x] `GameState` autoload: hearts, i-frames, checkpoint respawn
+- [x] Input map binding keyboard and gamepad for every action
+- [x] Headless end-to-end check, 9 assertions
+- [x] `.blend` import verified end to end
+- [ ] Windows export templates installed
+- [ ] `.exe` built and confirmed running on the PC with an Xbox controller
 
-# Headless end-to-end check (exits non-zero on failure)
-godot --headless --path . res://tests/SliceCheck.tscn
+**Done when:** the `.exe` runs on the PC and he can move the character with an Xbox controller.
 
-# Reimport assets without opening the editor
-godot --headless --import --path .
+## Phase 1 - Movement feel
 
-# Build the Windows executable
-godot --headless --path . --export-release "Windows Desktop" export/windows/ZombieRomp.exe
-```
+Nothing else matters if this is wrong.
+This is the whole game in an Odyssey-like, and it is the phase most likely to be rushed.
 
-## Next steps
+- [ ] Get an Xbox One controller onto the MacBook over USB
+- [ ] Retune `max_speed`, `acceleration`, `friction`, `air_acceleration` against a real stick
+- [ ] Retune `jump_velocity`, `gravity_rise`, `gravity_fall`, `jump_cut`
+- [ ] Tune `camera_speed` and the pitch clamp, then add camera assist that eases toward the direction of travel
+- [ ] Verify deadzone against the actual controller, not the 0.2 guess
+- [ ] Add a long-jump or dive so movement has expression beyond a hop
+- [ ] Watch him play and note every place he fights the controls
 
-- Replace capsule placeholders with CC0 art from [Kenney](https://kenney.nl) and rigged characters from [Mixamo](https://mixamo.com).
-- Set up Godot 4 bone-map retargeting for the Mixamo skeleton once, then reuse it for every character.
-- Build the first themed area to replace `TestLevel`.
-- Consider camera assist: manual camera control is often harder for a young player than movement is.
+**Done when:** he can cross the test level and land on a raised platform without help, and chooses to keep moving for fun.
+
+## Phase 2 - Character and animation
+
+Grey capsules lose a six-year-old's attention fast.
+This is also the roughest part of the pipeline, so budget real time for the first rig.
+
+- [ ] Pull a rigged character and a zombie from Mixamo with idle, walk, run, jump, fall, attack and stagger
+- [ ] Import through Blender 5.3.1, set up Godot 4 bone-map retargeting once
+- [ ] Document the bone map so every later character reuses it
+- [ ] Drive animation from an `AnimationTree` state machine keyed off velocity and floor state
+- [ ] Replace the player and zombie capsule meshes
+
+**Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
+
+## Phase 3 - A world that reads
+
+- [ ] Bring in a Kenney CC0 environment kit and set up the material pipeline
+- [ ] Replace the grey 40x40 plane with real geometry: ledges, ramps, a few heights
+- [ ] Lighting and sky that make depth readable, with shadows that show where you will land
+- [ ] Visual language for danger versus safe versus goal, consistent everywhere
+
+**Done when:** he can tell where he is meant to go without being told.
+
+## Phase 4 - Combat that reads
+
+- [ ] Telegraph the zombie's attack with a wind-up he can see coming
+- [ ] Hit feedback: a flash, a sound, a small screen shake, a pause on impact
+- [ ] Make the player's swing visible rather than an invisible hitbox
+- [ ] A second zombie type, slower or faster, so encounters vary
+- [ ] A spawner so areas can be populated without hand-placing every enemy
+- [ ] Make losing a heart unmistakable, and the respawn gentle
+
+**Done when:** he understands why he lost a heart every single time he loses one.
+
+## Phase 5 - Reasons to explore
+
+This is what the Odyssey comparison is really about.
+
+- [ ] A collectible, placed to reward curiosity and poking at corners
+- [ ] Persistent count of what has been found, surviving respawn
+- [ ] A simple per-area goal he can hold in his head
+- [ ] Reward feedback worth the effort: sound, particles, a counter ticking up
+
+**Done when:** he goes off the obvious path on purpose.
+
+## Phase 6 - Audio
+
+Cheap to add, enormous effect on how finished it feels.
+
+- [ ] Footsteps, jump, land, swing, zombie poof, heart lost, collectible from Kenney's CC0 audio packs
+- [ ] Background music per area
+- [ ] A volume control, because this will be played in your house repeatedly
+
+**Done when:** muting the game makes it feel clearly worse.
+
+## Phase 7 - The first real area
+
+Everything before this was scaffolding.
+This is the first thing that is actually the game.
+
+- [ ] Build one themed area end to end, using everything from phases 1 through 6
+- [ ] Place checkpoints so no stretch between them is frustrating
+- [ ] Playtest with him repeatedly and cut whatever he does not enjoy
+- [ ] Retire `TestLevel` as the main scene
+
+**Done when:** he asks to play it again without being prompted.
+
+## Phase 8 - The shell around the game
+
+- [ ] Title screen a six-year-old can navigate on a controller alone, with no reading required
+- [ ] Pause menu
+- [ ] Save and load of collectibles and area progress
+- [ ] Controller disconnect handling that pauses rather than dropping him mid-jump
+
+**Done when:** he can start, play and resume the game without an adult touching anything.
+
+## Phase 9 - Ship it to the PC properly
+
+- [ ] Windows export with a real icon and version metadata, which needs `rcedit` plus Wine on macOS
+- [ ] Test on the actual PC with wireless Xbox controllers, not just over USB on the Mac
+- [ ] Confirm performance and resolution on the TV or monitor he will really use
+- [ ] A repeatable build script so shipping a new version is one command
+
+**Done when:** you can hand him a new build without touching a terminal in front of him.
+
+## Phase 10 - Local co-op
+
+Deliberately last.
+The groundwork is already in place, so this stays cheap until it is actually wanted.
+
+- [ ] Second `PlayerInput` with a real device id from `Input.get_connected_joypads()`
+- [ ] Decide the camera model: shared camera with bounds, or split screen
+- [ ] Revive or tether a player who falls behind, rather than punishing them
+- [ ] Second controller on the PC
+
+**Done when:** the two of you can play together and he never gets left off screen.
+
+## Not doing
+
+Scope boundaries, recorded so they do not get relitigated.
+
+- **Voxel terrain and block building.**
+  Minecraft came up as a thing he likes, not as a requirement.
+  Chunk streaming and a mutable world are months of engine work before there is a game.
+- **Online multiplayer.**
+  Local co-op only.
+- **A Steam release.**
+  This is for one player and his dad.
+- **Modeling characters from scratch.**
+  CC0 asset packs until the game is good, and only then reconsider.
+
+## Current state
+
+See `AGENTS.md` for what is accomplished versus pending, kept up to date as work lands.

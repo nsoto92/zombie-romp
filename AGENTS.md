@@ -1,0 +1,179 @@
+# AGENTS.md
+
+Context and working instructions for AI agents in this repository.
+Read this before touching anything.
+`README.md` holds the design rules and the full roadmap; this file holds the engineering context and the live status.
+
+## What this project is
+
+A third-person 3D action-platformer in the spirit of Super Mario Odyssey, with zombies as the enemy.
+
+- **Audience:** the owner's 6-year-old son. He plays; he does not build.
+- **Ship target:** Windows PC with Xbox One controllers.
+- **Dev target:** macOS on Apple Silicon, keyboard for convenience only.
+- **Players:** single player now, local co-op kept cheap for later.
+- **Experience level:** this is the owner's first game project. Prefer clear, conventional solutions over clever ones.
+
+## Design invariants
+
+Do not break these without the owner explicitly asking.
+A change that violates one is a bug, not a tradeoff.
+
+1. **No game over and no lost progress.**
+   Hearts and checkpoints only.
+   Running out of hearts refills them and returns the player to the last checkpoint.
+2. **No gore.**
+   Enemies burst into particles.
+3. **Controller first.**
+   Every action gets both a keyboard and a gamepad binding, always.
+4. **Forgiving movement.**
+   Coyote time, jump buffering and asymmetric gravity are intentional, not accidents to optimize away.
+5. **Readable at a glance.**
+   A six-year-old must be able to tell what is dangerous, where to go, and what just happened.
+
+## Conventions
+
+From the owner's global instructions, and they apply here:
+
+- **Never use an em dash.** Use a plain dash `-`.
+- **Never add an agent name as commit co-author.**
+- **In long markdown, put each full sentence on its own line.** Preserve normal markdown structure; do not wrap several sentences into one physical line.
+- **Never hand-edit auto-generated files.** That means `.godot/`, `*.import` and `*.uid`.
+- **Weight quality, simplicity, robustness and long-term maintainability over development cost.**
+- **Reproduce bugs end to end before fixing them.**
+- **Hold a high bar on engineering hygiene.** If you see a failing test, a lint error, or a warning in the output, fix it even if it is not what you were asked to do. The headless check and the game run should both produce zero warnings.
+
+GDScript specifics:
+
+- Indent with **tabs**. Scripts here were written with spaces and converted via `unexpand -t 4`.
+- Use typed declarations (`var x: float := ...`, typed params, typed returns).
+- Use `&"action_name"` StringName literals for input actions and groups.
+- Document non-obvious intent with `##` doc comments, especially anything tuned for the six-year-old.
+
+## Toolchain
+
+| Tool | Version | Path |
+| --- | --- | --- |
+| Godot | 4.8.stable | `/opt/homebrew/bin/godot` |
+| Blender | 5.3.1 | `/opt/homebrew/bin/blender` |
+| git-lfs | 3.8.1 | tracks models, textures, audio |
+
+```sh
+godot --path .                                                # play
+godot -e --path .                                             # editor
+godot --headless --path . res://tests/SliceCheck.tscn         # end-to-end check
+godot --headless --import --path .                            # reimport assets
+godot --headless --path . --export-release "Windows Desktop" export/windows/ZombieRomp.exe
+```
+
+## Architecture notes
+
+- `autoload/GameState.gd` is the single source of truth for hearts, invulnerability and the checkpoint transform.
+  It is autoloaded as `GameState`.
+  Gameplay talks to it through signals (`health_changed`, `player_died`, `player_respawned`) rather than polling.
+- `scripts/PlayerInput.gd` is the **only** place that should read the `Input` singleton.
+  It holds a `device` id; `-1` means keyboard plus any gamepad.
+  Local co-op means instancing a second one with a real id from `Input.get_connected_joypads()`.
+  If you find `Input.` calls creeping into `Player.gd`, that is a regression.
+- `scenes/player/Player.gd` keeps camera yaw on `CameraPivot` and pitch on `SpringArm3D`, separate from `MeshRoot`, which rotates to face travel direction.
+  Movement is camera-relative.
+- Physics layers: 1 world, 2 player, 3 enemy, 4 hitbox.
+
+## Hard-won gotchas
+
+These cost real time to find. Do not rediscover them.
+
+- **Blender path must be the executable.**
+  Godot's `filesystem/import/blender/blender_path` must be `/Applications/Blender.app/Contents/MacOS/Blender`.
+  Both `/Applications/Blender.app` and `.../Contents/MacOS` are rejected as invalid.
+  It is a per-machine editor setting, so a fresh machine needs it set again.
+- **Tests run as a scene, not a `--script` main loop.**
+  A custom main loop does not get the project's autoload globals, so `GameState` fails to resolve and every gameplay script fails to compile.
+  That is why `tests/SliceCheck.tscn` exists instead of a bare script.
+- **Do not toggle `Area3D.monitoring` to time a hitbox.**
+  Overlaps only refresh on the next physics frame, so enabling it at the moment of a swing misses bodies already standing inside.
+  `Player._swing()` sweeps `get_overlapping_bodies()` instead.
+- **Navigation mesh must agree with the navigation map.**
+  `cell_size` and `cell_height` are 0.25 to match the project default map, and `agent_height` is 1.75 so it lands on a whole number of voxels.
+  Mismatches produce rasterization warnings.
+- **Bake navigation from colliders, not meshes.**
+  `geometry_parsed_geometry_type = 1`.
+  Parsing visual meshes at runtime pulls geometry back off the GPU and stalls rendering.
+- **`export_presets.cfg` is tracked on purpose** so a clean clone can build.
+  It holds no signing material for a Windows x86_64 export.
+  Revisit only if Android signing or a keystore is added.
+
+## Keeping this file current
+
+**Update the status section below in the same change that does the work, not afterwards.**
+A status block that lags the code is worse than none, because it gets trusted.
+
+Rules:
+
+- Move an item from Pending to Accomplished only when it is **verified**, not merely written.
+  For gameplay that means the headless check passes or the behavior was observed running.
+  For anything about feel, that means the six-year-old actually played it.
+- When you move an item, say how it was verified in one short clause.
+- Keep Accomplished newest-first.
+- If you discover a new constraint or a time-wasting trap, add it to **Hard-won gotchas** above in the same change.
+- If a roadmap phase in `README.md` finishes, tick its boxes there too and update its Status line.
+- Do not delete pending items because they turned out to be hard. Reword them, or move them to **Not doing** in `README.md` with a reason.
+- Record dates as absolute (`2026-12-21`), never relative.
+
+---
+
+# Status
+
+Last updated: 2026-12-21
+
+## Accomplished
+
+- **2026-12-21 - Documentation.**
+  `README.md` carries the full ten-phase roadmap with explicit done-when conditions and recorded scope boundaries.
+  This file carries engineering context and live status.
+- **2026-12-21 - `.blend` import pipeline.**
+  Verified end to end by generating a cube through the Blender 5.3.1 CLI, importing it, and loading it as a `PackedScene` with its `MeshInstance3D` intact.
+  Verification scaffolding was then removed.
+- **2026-12-21 - Game runs clean.**
+  Launched on Metal 3.2 with the Forward+ renderer on an M1 Pro, zero errors and zero warnings in the session log.
+  Godot 4.8 uses native Metal, not MoltenVK.
+- **2026-12-21 - Headless end-to-end check.**
+  `tests/SliceCheck.tscn`, 9 assertions covering scene load, navmesh bake, zombie pathing, hitbox overlap, enemy removal, heart loss, i-frames, respawn heal and respawn position.
+  All passing.
+- **2026-12-21 - Vertical slice gameplay.**
+  Third-person controller, camera-relative movement, coyote time, jump buffer, variable jump height, orbiting `SpringArm3D` camera, navigating zombies that poof when bonked, three hearts with i-frames, checkpoint respawn, fall recovery, hearts HUD.
+- **2026-12-21 - Project scaffold.**
+  `project.godot` with Jolt physics, Forward+, d3d12 Windows driver, named physics layers, and a full input map binding keyboard and gamepad for every action.
+  git-lfs tracking set up before any asset landed.
+- **2026-12-21 - Toolchain.**
+  Godot 4.8.stable and Blender 5.3.1 installed via Homebrew, git-lfs 3.8.1 initialized.
+  Blender 2.93.5 from 2021 was preserved as `/Applications/Blender-2.93.app` rather than deleted.
+- **2026-12-21 - Windows export preset.**
+  `export_presets.cfg` validated: Godot resolves the "Windows Desktop" preset and excludes `tests/*`.
+
+## Pending
+
+Ordered by the roadmap in `README.md`.
+
+### Finishing Phase 0
+
+- Windows export templates installed to `~/Library/Application Support/Godot/export_templates/4.8.stable/`.
+  The 1.26 GB `.tpz` download from the Godot GitHub release was in progress at last update and may need restarting.
+  `curl -C -` resumes a partial download.
+- `.exe` built and confirmed running on the PC with an Xbox controller.
+
+### Phase 1, movement feel, the current priority
+
+- An Xbox One controller connected to the MacBook over USB.
+  **This blocks all movement tuning.**
+  A keyboard sends only 0 or 1, so acceleration curves, run thresholds, camera ramp and deadzones cannot be judged from it, and every tuning value currently in `Player.gd` is an untested guess.
+- Retune movement, jump and camera against a real stick.
+- Camera assist easing toward direction of travel, since manual camera control is usually harder for a six-year-old than movement.
+- An expressive move beyond a basic hop, such as a long jump or dive.
+- Observe him playing and record where he fights the controls.
+
+### Later phases
+
+Phases 2 through 10 are specified in `README.md` and have not been started.
+Do not begin them before Phase 1 is done.
+The largest risk to this project is adding content before the movement feels good.
