@@ -62,7 +62,10 @@ godot -e --path .
 
 # Headless checks (each exits non-zero on failure)
 godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 9 assertions
-godot --headless --path . res://tests/MovementCheck.tscn   # movement mechanics, 10 assertions
+godot --headless --path . res://tests/MovementCheck.tscn   # movement + level geometry, 22 assertions
+
+# What can Godot actually see of an attached controller? Must be WINDOWED.
+godot --path . res://tests/PadProbe.tscn
 
 # Reimport assets without opening the editor
 godot --headless --import --path .
@@ -148,7 +151,7 @@ Built and covered by `tests/MovementCheck.tscn`:
 
 Blocked until a controller is attached:
 
-- [ ] **Get an Xbox One controller onto the MacBook over USB.** Everything below depends on this.
+- [ ] **Get a controller macOS will actually expose.** Everything below depends on this. See the note on controllers below; a wired Xbox pad will not do.
 - [ ] Retune `max_speed`, `acceleration`, `friction`, `air_acceleration` against a real stick
 - [ ] Retune `jump_velocity`, `gravity_rise`, `gravity_fall`, `jump_cut`
 - [ ] Tune `camera_speed`, the pitch clamp, and `camera_recenter_speed`
@@ -157,6 +160,30 @@ Blocked until a controller is attached:
 - [ ] Watch him play and note every place he fights the controls
 
 **Done when:** he can cross the test level and land on a raised platform without help, and chooses to keep moving for fun.
+
+### Wired Xbox controllers do not work on macOS
+
+A wired Xbox pad can be plugged in, powered, enumerated on the USB bus, and completely invisible to Godot.
+
+Wired Xbox controllers speak XInput, a Microsoft protocol, and present as USB class 255 / subclass 71 / protocol 208 rather than as HID.
+macOS ships no XInput driver, so it never creates an `IOHIDDevice` for them.
+Godot and SDL read controllers through HID, so there is nothing to find.
+A PowerA "Xbox Series X Wired Controller" tested on this machine reported zero joypads to Godot, windowed and headless alike, while sitting plainly in `system_profiler SPUSBDataType`.
+
+What does work on macOS is a genuine **Xbox Wireless Controller paired over Bluetooth** (Series X|S, or the 2016-or-later Model 1708), which Apple supports natively.
+Wired-only pads have no radio and cannot be paired at all.
+
+Third-party macOS XInput drivers exist but are kernel extensions, largely unmaintained, and heavily restricted on Apple Silicon. Not worth the risk.
+
+None of this affects shipping: the Windows PC has native XInput, so a wired pad is fine there. It only blocks tuning on the Mac.
+
+Check any controller before trusting it:
+
+```sh
+godot --path . res://tests/PadProbe.tscn
+```
+
+It prints the device name, GUID, whether Godot has a mapping for it, live stick values, and resting drift, which is the number the deadzone actually has to cover.
 
 ### Why there is no automatic camera
 

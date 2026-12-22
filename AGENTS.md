@@ -96,6 +96,16 @@ These cost real time to find. Do not rediscover them.
 - **Navigation mesh must agree with the navigation map.**
   `cell_size` and `cell_height` are 0.25 to match the project default map, and `agent_height` is 1.75 so it lands on a whole number of voxels.
   Mismatches produce rasterization warnings.
+- **A wired Xbox controller is invisible to Godot on macOS.**
+  Wired Xbox pads speak XInput and present as USB class 255 / subclass 71 / protocol 208, not HID, and macOS ships no XInput driver, so no `IOHIDDevice` is ever created and SDL finds nothing.
+  Verified on a PowerA "Xbox Series X Wired Controller": present in `system_profiler SPUSBDataType`, zero joypads reported by Godot both windowed and headless.
+  Only a genuine Xbox Wireless Controller over Bluetooth works natively here. Wired-only pads cannot be paired.
+  Run `godot --path . res://tests/PadProbe.tscn` (WINDOWED; headless never polls joypads) before assuming a pad works.
+- **Platform heights are a design constraint, not decoration.**
+  Max jump apex is `jump_velocity^2 / (2 * gravity_rise)`, currently 1.84 m.
+  `StepHigh` was once at 2.5, needing 136% of apex from the ground.
+  `tests/MovementCheck.tscn` budgets any single step at 70% of apex and requires consecutive treads to touch exactly: a hole forces a precision jump, an overlap puts an overhang above the lower tread that blocks jumping up.
+  Re-run that suite after moving any level geometry, and after changing `jump_velocity` or `gravity_rise`.
 - **Scripts are tab-indented, and `unexpand` also converts comment alignment.**
   A string replacement written with spaces will silently fail to match an already-converted file, and Python's `str.replace` reports nothing when it matches nothing.
   This silently dropped two edits in one session, one of them in a code path with no test coverage.
@@ -197,8 +207,10 @@ Ordered by the roadmap in `README.md`.
 
 The mechanics are built. What remains is tuning, and all of it is blocked on one thing.
 
-- An Xbox One controller connected to the MacBook over USB.
+- A controller macOS will actually expose to Godot.
   **This blocks every remaining Phase 1 item.**
+  The wired PowerA Xbox pad attached to this machine does not qualify; see the gotcha above.
+  A genuine Xbox Wireless Controller over Bluetooth is the cheapest unblock.
   A keyboard sends only 0 or 1, so acceleration curves, run thresholds, camera ramp and deadzones cannot be judged from it.
   Every tuning value in `Player.gd` and `PlayerInput.deadzone` is an untested guess.
   Use the tuning overlay (F3, or Back on a gamepad) to read what the stick actually sends rather than guessing again.

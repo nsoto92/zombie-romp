@@ -146,6 +146,48 @@ func _run() -> void:
 	p._update_camera(1.0 / 60.0)
 	_check("manual camera input cancels a recenter", not p.camera_recentering)
 
+	# ---- platform reachability ----
+	# A platform that needs more than this fraction of a maximum-height jump is
+	# not forgiving enough for a six-year-old, who will not hit the apex or the
+	# edge cleanly. StepHigh once sat at 2.5, which was 136% of apex from the
+	# ground: not hard, impossible.
+	const REACH_BUDGET := 0.7
+	var apex: float = (p.jump_velocity * p.jump_velocity) / (2.0 * p.gravity_rise)
+	var region: Node3D = level.get_node("NavigationRegion3D")
+
+	var treads: Array[String] = ["StepLow", "StepMid", "StepHigh"]
+	var prev_top := 0.0          # ground surface
+	var prev_near_z := 0.0
+	var first := true
+	for tread_name in treads:
+		var node: StaticBody3D = region.get_node(tread_name)
+		var box: BoxShape3D = node.get_node("CollisionShape3D").shape
+		var top: float = node.position.y + box.size.y * 0.5
+		var near_z: float = node.position.z + box.size.z * 0.5
+		var far_z: float = node.position.z - box.size.z * 0.5
+		var rise: float = top - prev_top
+		_check("%s is reachable in one jump" % tread_name,
+			rise > 0.0 and rise <= apex * REACH_BUDGET,
+			"rise %.2f vs apex %.2f (%.0f%%, budget %.0f%%)" % [
+				rise, apex, rise / apex * 100.0, REACH_BUDGET * 100.0])
+		if not first:
+			# Treads must touch: a hole means a precision jump, and an overlap
+			# puts an overhang above the lower tread that blocks jumping up.
+			var seam: float = prev_near_z - (near_z)
+			_check("%s meets the tread below it with no gap or overhang" % tread_name,
+				absf(seam) < 0.01, "seam %.2f units" % seam)
+		prev_top = top
+		prev_near_z = far_z
+		first = false
+
+	for pad_name in ["GapPadNear", "GapPadFar"]:
+		var pad: StaticBody3D = region.get_node(pad_name)
+		var pbox: BoxShape3D = pad.get_node("CollisionShape3D").shape
+		var ptop: float = pad.position.y + pbox.size.y * 0.5
+		_check("%s is reachable from the ground" % pad_name,
+			ptop <= apex * REACH_BUDGET,
+			"top %.2f vs apex %.2f (%.0f%%)" % [ptop, apex, ptop / apex * 100.0])
+
 	# ---- tuning overlay ----
 	# _report() only runs while the overlay is visible, so nothing else in this
 	# suite touches it. A stale property reference here used to survive every
