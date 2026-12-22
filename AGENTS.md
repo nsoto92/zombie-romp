@@ -22,15 +22,19 @@ A change that violates one is a bug, not a tradeoff.
 1. **No game over and no lost progress.**
    Hearts and checkpoints only.
    Running out of hearts refills them and returns the player to the last checkpoint.
-2. **No gore.**
+2. **Nothing hurts the player without warning.**
+   Enemies stop, telegraph visibly, then strike.
+   A committed enemy must not re-aim or keep chasing, so retreating always works.
+   `strike_reach` is longer than `attack_range` on purpose: if they were equal, ignoring the tell would be free and the tell would be decoration.
+3. **No gore.**
    Enemies burst into particles.
    One swing defeats exactly one enemy: the nearest to the hitbox centre.
    Area-of-effect hits read as a glitch at this age and remove any reason to position yourself.
-3. **Controller first.**
+4. **Controller first.**
    Every action gets both a keyboard and a gamepad binding, always.
-4. **Forgiving movement.**
+5. **Forgiving movement.**
    Coyote time, jump buffering and asymmetric gravity are intentional, not accidents to optimize away.
-5. **Readable at a glance.**
+6. **Readable at a glance.**
    A six-year-old must be able to tell what is dangerous, where to go, and what just happened.
 
 ## Conventions
@@ -102,6 +106,13 @@ These cost real time to find. Do not rediscover them.
 - **Navigation mesh must agree with the navigation map.**
   `cell_size` and `cell_height` are 0.25 to match the project default map, and `agent_height` is 1.75 so it lands on a whole number of voxels.
   Mismatches produce rasterization warnings.
+- **Do not build an AnimationTree before the clips exist.**
+  One configured against missing animations errors on load and has to be rebuilt anyway.
+  `scripts/CharacterAnim.gd` holds the state contract as a pure static function instead, so it is testable with no scene and the tree can be driven from it later without touching the selection rule.
+- **Animation thresholds and mechanic thresholds must be the same number.**
+  `CharacterAnim.RUN_FRACTION` and `Player.long_jump_speed_fraction` both mean "running".
+  If they drift apart he sees a run animation on a jump that does not go long, or the reverse, which teaches him the wrong tell.
+  `tests/MovementCheck.tscn` asserts they match.
 - **A wired Xbox controller is invisible to Godot on macOS.**
   Wired Xbox pads speak XInput and present as USB class 255 / subclass 71 / protocol 208, not HID, and macOS ships no XInput driver, so no `IOHIDDevice` is ever created and SDL finds nothing.
   Verified on a PowerA "Xbox Series X Wired Controller": present in `system_profiler SPUSBDataType`, zero joypads reported by Godot both windowed and headless.
@@ -225,8 +236,16 @@ The mechanics are built. What remains is tuning, and all of it is blocked on one
 - Verify the 0.2 deadzone against real resting drift.
 - Observe him playing and record where he fights the controls.
 
+### Phase 2, character and animation, behaviour done
+
+- **Download rigged characters from Mixamo by hand.** It requires an Adobe sign-in, so an agent cannot fetch them.
+  Needed: a player character and a zombie, with idle, walk, run, jump, fall, attack and stagger.
+- Import through Blender 5.3.1, set up Godot 4 bone-map retargeting once, and write the bone map down.
+  This remains the roughest step in the pipeline; budget real time for the first rig.
+- Build the `AnimationTree` state machine and drive it from `CharacterAnim.State`. The selection logic is already written and tested.
+- Replace the capsule meshes, and replace the placeholder scale-based wind-up tell with a real animation. Keep the timing.
+
 ### Later phases
 
-Phases 2 through 10 are specified in `README.md` and have not been started.
-Do not begin them before Phase 1 is done.
-The largest risk to this project is adding content before the movement feels good.
+Phases 3 through 10 are specified in `README.md` and have not been started.
+The largest risk to this project is adding content before the movement feels good, which still depends on a controller.

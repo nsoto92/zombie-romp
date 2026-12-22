@@ -18,6 +18,9 @@ If a change breaks one of these, the change is wrong, not the rule.
   Losing progress is the fastest way to end a play session in tears.
 - **No gore.**
   Bonked zombies burst into particles and vanish.
+- **Nothing hurts him without warning.**
+  Enemies stop, visibly telegraph, and only then strike.
+  A committed enemy cannot re-aim, so backing away always works: the escape must be reliable, not skilful.
 - **One swing defeats one zombie.**
   Hitting a whole cluster at once reads as a glitch rather than a hit, and removes any reason to position yourself.
   The nearest target to the hitbox centre is the one that takes it.
@@ -65,7 +68,8 @@ godot -e --path .
 
 # Headless checks (each exits non-zero on failure)
 godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 11 assertions
-godot --headless --path . res://tests/MovementCheck.tscn   # movement + level geometry, 22 assertions
+godot --headless --path . res://tests/MovementCheck.tscn   # movement, geometry, anim states, 31 assertions
+godot --headless --path . res://tests/CombatCheck.tscn     # zombie attack cycle, 10 assertions
 
 # What can Godot actually see of an attached controller? Must be WINDOWED.
 godot --path . res://tests/PadProbe.tscn
@@ -206,13 +210,39 @@ Three cases in `tests/MovementCheck.tscn` assert the camera never moves on its o
 Grey capsules lose a six-year-old's attention fast.
 This is also the roughest part of the pipeline, so budget real time for the first rig.
 
-- [ ] Pull a rigged character and a zombie from Mixamo with idle, walk, run, jump, fall, attack and stagger
-- [ ] Import through Blender 5.3.1, set up Godot 4 bone-map retargeting once
+**Status: behaviour done, art blocked on a manual download.**
+
+Built and covered by tests:
+
+- [x] Animation state selection in `scripts/CharacterAnim.gd`, keyed off speed, floor state and vertical velocity, with the run threshold tied to the long jump's so the visuals and the mechanic cannot disagree
+- [x] Zombie attack cycle: chase, visible wind-up, strike, recover, replacing damage-on-contact
+- [x] Fixed the zombie's inverted facing, the same bug the player had
+
+Blocked on assets:
+
+- [ ] **Pull a rigged character and a zombie from Mixamo** with idle, walk, run, jump, fall, attack and stagger. Mixamo requires an Adobe sign-in, so this download has to be done by hand.
+- [ ] Import through Blender 5.3.1 and set up Godot 4 bone-map retargeting once
 - [ ] Document the bone map so every later character reuses it
-- [ ] Drive animation from an `AnimationTree` state machine keyed off velocity and floor state
+- [ ] Build the `AnimationTree` state machine, driven from `CharacterAnim.State`
 - [ ] Replace the player and zombie capsule meshes
 
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
+The second half of that is done. The first half needs a rig.
+
+### Why there is no AnimationTree yet
+
+An `AnimationTree` configured against clips that do not exist is dead weight that errors on load.
+So the state contract is defined first, as a pure function with no scene dependencies, and tested exhaustively.
+When a rig lands, the tree is driven from `CharacterAnim.State` and the selection logic does not change.
+
+### Why the zombie telegraphs
+
+The original zombie damaged the player on contact, with no warning at all.
+That failed the readability rule outright: he lost a heart with no idea why, and nothing he could have done differently.
+
+Now it stops at `attack_range`, coils for `windup_time`, then strikes out to `strike_reach`.
+Because `strike_reach` is deliberately longer than `attack_range`, standing still during the tell still costs a heart, so the tell has to be acted on.
+Once committed the zombie stops moving and cannot re-aim, which makes backing away reliable rather than a timing skill.
 
 ## Phase 3 - A world that reads
 

@@ -67,6 +67,7 @@ func _report() -> String:
 		roundi(_player.long_jump_speed_fraction * 100.0)])
 	lines.append("cam recenter  %s" % ("RUNNING" if _player.camera_recentering else "idle"))
 	lines.append("cam yaw       %+.1f deg" % rad_to_deg(_player.camera_pivot.rotation.y))
+	lines.append("anim          %s" % CharacterAnim.state_name(_player.anim_state))
 	lines.append("")
 	lines.append("hearts		%d / %d" % [GameState.hearts, GameState.MAX_HEARTS])
 	lines.append("fps			%d" % Engine.get_frames_per_second())

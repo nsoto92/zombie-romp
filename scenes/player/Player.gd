@@ -69,6 +69,7 @@ var input := PlayerInput.new(-1)
 ## Read by the tuning overlay and the tests. Not for gameplay logic.
 var did_long_jump := false
 var camera_recentering := false
+var anim_state: CharacterAnim.State = CharacterAnim.State.IDLE
 
 var _coyote := 0.0
 var _buffer := 0.0
@@ -90,10 +91,25 @@ func _physics_process(delta: float) -> void:
 	_update_attack(delta)
 	_update_movement(delta)
 	move_and_slide()
+	_update_anim_state()
 
 
 func planar_speed() -> float:
 	return Vector2(velocity.x, velocity.z).length()
+
+
+## Resolved after move_and_slide(), so is_on_floor() reflects this frame.
+func _update_anim_state() -> void:
+	anim_state = CharacterAnim.select(
+		planar_speed() / maxf(max_speed, 0.001),
+		is_on_floor(),
+		velocity.y,
+		_cooldown_timer > attack_cooldown - _ATTACK_ANIM_TIME)
+
+
+## How long the attack pose reads for after a swing. Shorter than the cooldown,
+## so the character is not locked in an attack pose while already able to move.
+const _ATTACK_ANIM_TIME := 0.22
 
 
 func _update_camera(delta: float) -> void:
