@@ -111,7 +111,7 @@ The single biggest risk to this project is piling on content before the movement
 
 ## Phase 0 - Toolchain and vertical slice
 
-**Status: complete.**
+**Status: everything built and verified on macOS. Awaiting confirmation on the Windows PC.**
 
 Prove every tool in the chain works before investing in anything.
 
@@ -124,8 +124,9 @@ Prove every tool in the chain works before investing in anything.
 - [x] Input map binding keyboard and gamepad for every action
 - [x] Headless end-to-end check, 9 assertions
 - [x] `.blend` import verified end to end
-- [ ] Windows export templates installed
-- [ ] `.exe` built and confirmed running on the PC with an Xbox controller
+- [x] Windows export templates installed
+- [x] `.exe` built as a single self-contained file
+- [ ] Confirmed running on the PC with an Xbox controller
 
 **Done when:** the `.exe` runs on the PC and he can move the character with an Xbox controller.
 

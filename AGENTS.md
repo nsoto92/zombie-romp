@@ -136,6 +136,15 @@ Last updated: 2026-12-22
 
 ## Accomplished
 
+- **2026-12-21 - Windows build.**
+  Export templates 4.8.stable installed after verifying the 1.26 GB archive byte count and zip integrity, and that its `version.txt` matched the target directory.
+  `export/windows/ZombieRomp.exe` builds as a single self-contained file, confirmed as `PE32+ executable (GUI) x86-64, for MS Windows`.
+  `binary_format/embed_pck` was switched to `true` so there is no separate `.pck` to lose or separate from the executable.
+  Not yet run on the PC; that needs the owner.
+- **2026-12-21 - Published to GitHub.**
+  Public repo `nsoto92/zombie-romp`, with `main` protected: a pull request is required to merge, force pushes and deletions are blocked, and the rule applies to admins.
+  Verified by attempting a direct push and getting `GH006`.
+  Required approvals is 0 because GitHub does not permit approving your own pull request, so this is what lets the owner merge solo.
 - **2026-12-21 - Documentation.**
   `README.md` carries the full ten-phase roadmap with explicit done-when conditions and recorded scope boundaries.
   This file carries engineering context and live status.
@@ -165,10 +174,10 @@ Ordered by the roadmap in `README.md`.
 
 ### Finishing Phase 0
 
-- Windows export templates installed to `~/Library/Application Support/Godot/export_templates/4.8.stable/`.
-  The 1.26 GB `.tpz` download from the Godot GitHub release was in progress at last update and may need restarting.
-  `curl -C -` resumes a partial download.
-- `.exe` built and confirmed running on the PC with an Xbox controller.
+- Run `export/windows/ZombieRomp.exe` on the Windows PC and confirm it launches, renders, and reads an Xbox controller.
+  This is the last item in Phase 0 and it needs the owner; it cannot be verified from macOS.
+  The build is not committed, because `export/` is correctly gitignored and a 100 MB binary does not belong in git.
+  Use a GitHub Release to hand builds over once that becomes routine.
 
 ### Phase 1, movement feel, the current priority
 
