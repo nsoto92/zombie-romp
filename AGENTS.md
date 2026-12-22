@@ -24,6 +24,8 @@ A change that violates one is a bug, not a tradeoff.
    Running out of hearts refills them and returns the player to the last checkpoint.
 2. **No gore.**
    Enemies burst into particles.
+   One swing defeats exactly one enemy: the nearest to the hitbox centre.
+   Area-of-effect hits read as a glitch at this age and remove any reason to position yourself.
 3. **Controller first.**
    Every action gets both a keyboard and a gamepad binding, always.
 4. **Forgiving movement.**
@@ -90,12 +92,48 @@ These cost real time to find. Do not rediscover them.
 - **Tests run as a scene, not a `--script` main loop.**
   A custom main loop does not get the project's autoload globals, so `GameState` fails to resolve and every gameplay script fails to compile.
   That is why `tests/SliceCheck.tscn` exists instead of a bare script.
+- **An attack hitbox contains more than one enemy more often than you expect.**
+  `_swing()` iterating every overlapping body meant a cluster of zombies all burst from one hit.
+  The hitbox is a 1.4-radius sphere, so three zombies walking together fit inside it easily, and they do group up because they all path to the same target.
+  It picks the nearest body to the hitbox centre now, and `tests/SliceCheck.tscn` spawns a deliberate cluster to guard it.
 - **Do not toggle `Area3D.monitoring` to time a hitbox.**
   Overlaps only refresh on the next physics frame, so enabling it at the moment of a swing misses bodies already standing inside.
   `Player._swing()` sweeps `get_overlapping_bodies()` instead.
 - **Navigation mesh must agree with the navigation map.**
   `cell_size` and `cell_height` are 0.25 to match the project default map, and `agent_height` is 1.75 so it lands on a whole number of voxels.
   Mismatches produce rasterization warnings.
+- **A wired Xbox controller is invisible to Godot on macOS.**
+  Wired Xbox pads speak XInput and present as USB class 255 / subclass 71 / protocol 208, not HID, and macOS ships no XInput driver, so no `IOHIDDevice` is ever created and SDL finds nothing.
+  Verified on a PowerA "Xbox Series X Wired Controller": present in `system_profiler SPUSBDataType`, zero joypads reported by Godot both windowed and headless.
+  Only a genuine Xbox Wireless Controller over Bluetooth works natively here. Wired-only pads cannot be paired.
+  Run `godot --path . res://tests/PadProbe.tscn` (WINDOWED; headless never polls joypads) before assuming a pad works.
+- **Platform heights are a design constraint, not decoration.**
+  Max jump apex is `jump_velocity^2 / (2 * gravity_rise)`, currently 1.84 m.
+  `StepHigh` was once at 2.5, needing 136% of apex from the ground.
+  `tests/MovementCheck.tscn` budgets any single step at 70% of apex and requires consecutive treads to touch exactly: a hole forces a precision jump, an overlap puts an overhang above the lower tread that blocks jumping up.
+  Re-run that suite after moving any level geometry, and after changing `jump_velocity` or `gravity_rise`.
+- **Scripts are tab-indented, and `unexpand` also converts comment alignment.**
+  A string replacement written with spaces will silently fail to match an already-converted file, and Python's `str.replace` reports nothing when it matches nothing.
+  This silently dropped two edits in one session, one of them in a code path with no test coverage.
+  Match on a short unique substring and replace by line index, or verify with `grep` immediately after every scripted edit.
+- **Code that only runs when something is visible needs its own test.**
+  `TuningHUD._report()` builds its text only while the overlay is shown, so a reference to a deleted property passed every suite and the headless run, and would only have failed on an F3 press.
+  `tests/MovementCheck.tscn` now calls `_report()` directly.
+  Note the limit: a GDScript runtime error aborts the test function rather than failing an assertion, so a break there shows up as the suite hanging without printing its summary, not as a clean FAIL.
+- **Never let the camera follow the travel heading.**
+  Movement is camera-relative, so a camera that rotates toward the direction of travel rotates that direction too and chases itself forever.
+  Holding a strafe spun the view at about 144 deg/s with no convergence.
+  Gating it on lateral input makes it inert, because the spiralling cases are the only ones it would act on.
+  Camera automation here must target a FIXED yaw, captured once, which is what `_begin_recenter()` does.
+  Three regression cases in `tests/MovementCheck.tscn` guard this.
+- **Godot meshes face -Z.**
+  To face a direction `d`, a node's `rotation.y` must be `atan2(-d.x, -d.z)`.
+  Using `atan2(d.x, d.z)` points it 180 degrees the wrong way, which is invisible on a symmetric capsule and obvious the moment a real model arrives.
+  This was a real bug in `Player.gd`, caught only by writing a test for it.
+- **A long jump that lowers the arc can gain no distance.**
+  Cutting jump height shortens airtime, which cancels a horizontal speed boost.
+  The first attempt gained 5% reach over a normal running jump, making the mechanic pointless.
+  Check reach arithmetically when touching these values; `tests/MovementCheck.tscn` asserts at least a 15% gain.
 - **Bake navigation from colliders, not meshes.**
   `geometry_parsed_geometry_type = 1`.
   Parsing visual meshes at runtime pulls geometry back off the GPU and stalls rendering.
@@ -124,7 +162,7 @@ Rules:
 
 # Status
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ## Accomplished
 
@@ -173,12 +211,18 @@ Ordered by the roadmap in `README.md`.
 
 ### Phase 1, movement feel, the current priority
 
-- An Xbox One controller connected to the MacBook over USB.
-  **This blocks all movement tuning.**
-  A keyboard sends only 0 or 1, so acceleration curves, run thresholds, camera ramp and deadzones cannot be judged from it, and every tuning value currently in `Player.gd` is an untested guess.
-- Retune movement, jump and camera against a real stick.
-- Camera assist easing toward direction of travel, since manual camera control is usually harder for a six-year-old than movement.
-- An expressive move beyond a basic hop, such as a long jump or dive.
+The mechanics are built. What remains is tuning, and all of it is blocked on one thing.
+
+- A controller macOS will actually expose to Godot.
+  **This blocks every remaining Phase 1 item.**
+  The wired PowerA Xbox pad attached to this machine does not qualify; see the gotcha above.
+  A genuine Xbox Wireless Controller over Bluetooth is the cheapest unblock.
+  A keyboard sends only 0 or 1, so acceleration curves, run thresholds, camera ramp and deadzones cannot be judged from it.
+  Every tuning value in `Player.gd` and `PlayerInput.deadzone` is an untested guess.
+  Use the tuning overlay (F3, or Back on a gamepad) to read what the stick actually sends rather than guessing again.
+- Retune movement, jump, camera and long-jump values against a real stick, then resize the test level's 6-unit gap to match whatever the long jump can really clear.
+- Decide whether a six-year-old will reach for LB to recenter at all, or whether the camera needs position-based framing instead. Watch him before building more camera behaviour.
+- Verify the 0.2 deadzone against real resting drift.
 - Observe him playing and record where he fights the controls.
 
 ### Later phases

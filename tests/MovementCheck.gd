@@ -1,0 +1,225 @@
+extends Node
+
+## Headless checks for Phase 1 movement mechanics.
+##	 godot --headless --path . res://tests/MovementCheck.tscn
+##
+## These drive Player methods directly with physics processing disabled, so
+## the engine's own _physics_process cannot poll input and overwrite state
+## mid-assertion. That makes the checks deterministic.
+##
+## IMPORTANT: these verify mechanics, not feel. Feel needs a thumbstick and a
+## six-year-old. Passing here does not mean a value is well tuned.
+
+var failures: PackedStringArray = []
+
+
+func _check(label: String, condition: bool, detail: String = "") -> void:
+	if condition:
+		print("	 PASS  ", label)
+	else:
+		failures.append(label)
+		print("	 FAIL  ", label, "	 ", detail)
+
+
+func _ready() -> void:
+	_run()
+
+
+func _run() -> void:
+	print("Movement mechanics check")
+
+	var level: Node3D = load("res://scenes/levels/TestLevel.tscn").instantiate()
+	add_child(level)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var p: CharacterBody3D = level.get_node("Player")
+	p.set_physics_process(false)
+
+	# ---- long jump gating ----
+	_reset_jump(p, Vector3.ZERO)
+	p._try_jump()
+	_check("standing jump is a normal jump",
+		not p.did_long_jump and is_equal_approx(p.velocity.y, p.jump_velocity),
+		"long=%s vy=%.2f" % [p.did_long_jump, p.velocity.y])
+
+	_reset_jump(p, Vector3(p.max_speed * 0.5, 0, 0))
+	p._try_jump()
+	_check("jogging below the threshold does not long jump",
+		not p.did_long_jump, "long=%s" % p.did_long_jump)
+
+	_reset_jump(p, Vector3(p.max_speed, 0, 0))
+	p._try_jump()
+	var boosted: float = p.max_speed * p.long_jump_boost
+	_check("running jump becomes a long jump",
+		p.did_long_jump
+			and is_equal_approx(p.velocity.y, p.jump_velocity * p.long_jump_height)
+			and is_equal_approx(p.velocity.x, boosted),
+		"long=%s vy=%.2f vx=%.2f (want %.2f)" % [p.did_long_jump, p.velocity.y, p.velocity.x, boosted])
+
+	# ---- the long jump must actually gain reach, not just change the arc ----
+	var normal_reach := _reach(p, 1.0, 1.0)
+	var long_reach := _reach(p, p.long_jump_height, p.long_jump_boost)
+	_check("long jump travels meaningfully further than a running jump",
+		long_reach > normal_reach * 1.15,
+		"normal=%.2f long=%.2f (%+.0f%%)" % [normal_reach, long_reach, (long_reach / normal_reach - 1.0) * 100.0])
+
+	# ---- the test level's gap requires the technique ----
+	var gap := 6.0
+	_check("gap pad spacing needs a long jump to clear",
+		normal_reach < gap and long_reach > gap,
+		"gap=%.1f normal=%.2f long=%.2f" % [gap, normal_reach, long_reach])
+
+	# ---- facing: Godot meshes face -Z ----
+	p.velocity = Vector3.ZERO
+	p.input.move = Vector2(0, -1)		   # stick pushed "up" = forward
+	p.mesh_root.rotation.y = 0.0
+	for i in 60:
+		p._update_movement(1.0 / 60.0)
+	var fwd: Vector3 = -p.mesh_root.global_basis.z
+	var travel: Vector3 = Vector3(p.velocity.x, 0, p.velocity.z).normalized()
+	_check("character mesh faces its direction of travel",
+		travel.length() > 0.1 and fwd.normalized().dot(travel) > 0.95,
+		"mesh_fwd=%v travel=%v dot=%.3f" % [fwd.normalized(), travel, fwd.normalized().dot(travel)])
+
+	# ---- REGRESSION: the camera must never move on its own ----
+	# An earlier automatic assist followed the travel heading. Because movement
+	# is camera-relative that fed back on itself and spun the view forever:
+	# holding a strafe rotated it about 144 deg/s and never converged. Any
+	# movement input with no camera input must leave the yaw untouched.
+	for case in [
+		{"name": "forward", "mv": Vector2(0, -1)},
+		{"name": "strafe", "mv": Vector2(1, 0)},
+		{"name": "diagonal", "mv": Vector2(1, -1).normalized()},
+	]:
+		p.velocity = Vector3.ZERO
+		p.camera_pivot.rotation.y = 0.0
+		p.mesh_root.rotation.y = 0.0
+		p.input.move = case["mv"]
+		p.input.camera = Vector2.ZERO
+		p.input.recenter_just_pressed = false
+		for i in 180:
+			p._update_movement(1.0 / 60.0)
+			p._update_camera(1.0 / 60.0)
+		var drift: float = absf(rad_to_deg(p.camera_pivot.rotation.y))
+		_check("camera stays put while moving (%s), no camera input" % case["name"],
+			drift < 0.01, "drifted %.1f deg over 3s" % drift)
+
+	# ---- camera recenter ----
+	p.input.move = Vector2.ZERO
+	p.velocity = Vector3.ZERO
+	p.mesh_root.rotation.y = 0.0
+	p.camera_pivot.rotation.y = PI
+	p.input.camera = Vector2.ZERO
+	p.input.recenter_just_pressed = true
+	p._update_camera(1.0 / 60.0)
+	p.input.recenter_just_pressed = false
+	_check("recenter starts on the button press", p.camera_recentering)
+	for i in 180:
+		p._update_camera(1.0 / 60.0)
+	var off: float = absf(angle_difference(p.camera_pivot.rotation.y, p.mesh_root.rotation.y))
+	_check("recenter ends behind the character and stops",
+		off < 0.001 and not p.camera_recentering,
+		"off=%.4f rad still_running=%s" % [off, p.camera_recentering])
+
+	# The target is captured once on the press. While strafing the character
+	# keeps turning, so a target re-read each frame would never be reached.
+	p.velocity = Vector3.ZERO
+	p.mesh_root.rotation.y = 0.0
+	p.camera_pivot.rotation.y = PI
+	p.input.move = Vector2(1, 0)
+	p.input.recenter_just_pressed = true
+	p._update_camera(1.0 / 60.0)
+	p.input.recenter_just_pressed = false
+	for i in 240:
+		p._update_movement(1.0 / 60.0)
+		p._update_camera(1.0 / 60.0)
+	_check("recenter terminates even while steering", not p.camera_recentering)
+
+	# Manual camera input cancels a recenter in progress.
+	p.input.move = Vector2.ZERO
+	p.camera_pivot.rotation.y = PI
+	p.input.recenter_just_pressed = true
+	p._update_camera(1.0 / 60.0)
+	p.input.recenter_just_pressed = false
+	p.input.camera = Vector2(1, 0)
+	p._update_camera(1.0 / 60.0)
+	_check("manual camera input cancels a recenter", not p.camera_recentering)
+
+	# ---- platform reachability ----
+	# A platform that needs more than this fraction of a maximum-height jump is
+	# not forgiving enough for a six-year-old, who will not hit the apex or the
+	# edge cleanly. StepHigh once sat at 2.5, which was 136% of apex from the
+	# ground: not hard, impossible.
+	const REACH_BUDGET := 0.7
+	var apex: float = (p.jump_velocity * p.jump_velocity) / (2.0 * p.gravity_rise)
+	var region: Node3D = level.get_node("NavigationRegion3D")
+
+	var treads: Array[String] = ["StepLow", "StepMid", "StepHigh"]
+	var prev_top := 0.0          # ground surface
+	var prev_near_z := 0.0
+	var first := true
+	for tread_name in treads:
+		var node: StaticBody3D = region.get_node(tread_name)
+		var box: BoxShape3D = node.get_node("CollisionShape3D").shape
+		var top: float = node.position.y + box.size.y * 0.5
+		var near_z: float = node.position.z + box.size.z * 0.5
+		var far_z: float = node.position.z - box.size.z * 0.5
+		var rise: float = top - prev_top
+		_check("%s is reachable in one jump" % tread_name,
+			rise > 0.0 and rise <= apex * REACH_BUDGET,
+			"rise %.2f vs apex %.2f (%.0f%%, budget %.0f%%)" % [
+				rise, apex, rise / apex * 100.0, REACH_BUDGET * 100.0])
+		if not first:
+			# Treads must touch: a hole means a precision jump, and an overlap
+			# puts an overhang above the lower tread that blocks jumping up.
+			var seam: float = prev_near_z - (near_z)
+			_check("%s meets the tread below it with no gap or overhang" % tread_name,
+				absf(seam) < 0.01, "seam %.2f units" % seam)
+		prev_top = top
+		prev_near_z = far_z
+		first = false
+
+	for pad_name in ["GapPadNear", "GapPadFar"]:
+		var pad: StaticBody3D = region.get_node(pad_name)
+		var pbox: BoxShape3D = pad.get_node("CollisionShape3D").shape
+		var ptop: float = pad.position.y + pbox.size.y * 0.5
+		_check("%s is reachable from the ground" % pad_name,
+			ptop <= apex * REACH_BUDGET,
+			"top %.2f vs apex %.2f (%.0f%%)" % [ptop, apex, ptop / apex * 100.0])
+
+	# ---- tuning overlay ----
+	# _report() only runs while the overlay is visible, so nothing else in this
+	# suite touches it. A stale property reference here used to survive every
+	# check and only blow up on an F3 press in a real session.
+	var overlay: CanvasLayer = level.get_node_or_null("TuningHUD")
+	_check("tuning overlay is present in the test level", overlay != null)
+	if overlay != null:
+		var report: String = overlay._report()
+		_check("overlay report builds without touching removed properties",
+			report.contains("cam recenter") and report.contains("speed") and report.contains("INPUT"),
+			"report=%s" % report.substr(0, 80))
+
+	print("")
+	if failures.is_empty():
+		print("All checks passed.")
+		get_tree().quit(0)
+	else:
+		print("%d failed: %s" % [failures.size(), ", ".join(failures)])
+		get_tree().quit(1)
+
+
+func _reset_jump(p: CharacterBody3D, planar: Vector3) -> void:
+	p.velocity = planar
+	p.did_long_jump = false
+	p._buffer = p.jump_buffer
+	p._coyote = p.coyote_time
+
+
+## Analytic horizontal reach for a jump leaving the ground at full speed.
+func _reach(p: CharacterBody3D, height_mult: float, boost: float) -> float:
+	var vy: float = p.jump_velocity * height_mult
+	var rise: float = vy / p.gravity_rise
+	var apex: float = (vy * vy) / (2.0 * p.gravity_rise)
+	var fall: float = sqrt(2.0 * apex / p.gravity_fall)
+	return p.max_speed * boost * (rise + fall)

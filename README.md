@@ -18,6 +18,9 @@ If a change breaks one of these, the change is wrong, not the rule.
   Losing progress is the fastest way to end a play session in tears.
 - **No gore.**
   Bonked zombies burst into particles and vanish.
+- **One swing defeats one zombie.**
+  Hitting a whole cluster at once reads as a glitch rather than a hit, and removes any reason to position yourself.
+  The nearest target to the hitbox centre is the one that takes it.
 - **Controller first.**
   Every action is bound to both keyboard and gamepad from the start.
   Keyboard exists for development convenience, not as the real control scheme.
@@ -60,8 +63,12 @@ godot --path .
 # Open the editor
 godot -e --path .
 
-# Headless end-to-end check (exits non-zero on failure)
-godot --headless --path . res://tests/SliceCheck.tscn
+# Headless checks (each exits non-zero on failure)
+godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 11 assertions
+godot --headless --path . res://tests/MovementCheck.tscn   # movement + level geometry, 22 assertions
+
+# What can Godot actually see of an attached controller? Must be WINDOWED.
+godot --path . res://tests/PadProbe.tscn
 
 # Reimport assets without opening the editor
 godot --headless --import --path .
@@ -78,6 +85,8 @@ godot --headless --path . --export-release "Windows Desktop" export/windows/Zomb
 | Camera | Arrow keys | Right stick |
 | Jump | Space | A |
 | Attack | J | X |
+| Recenter camera | R | LB |
+| Tuning overlay | F3 | Back |
 
 Keyboard cannot produce partial stick deflection, so **movement and camera feel cannot be judged from it**.
 Plug an Xbox controller into the Mac over USB before tuning any movement value.
@@ -92,6 +101,7 @@ scenes/player/            Player.tscn - CharacterBody3D + SpringArm3D camera
 scenes/enemies/           Zombie.tscn - CharacterBody3D + NavigationAgent3D
 scenes/levels/            TestLevel.tscn - throwaway proving ground
 scenes/ui/                HUD.tscn - hearts readout
+scenes/ui/TuningHUD.tscn   Dev overlay for controller tuning, debug builds only
 tests/                    Headless end-to-end checks
 assets/                   CC0 art and audio, tracked by git-lfs
 ```
@@ -132,15 +142,64 @@ Prove every tool in the chain works before investing in anything.
 Nothing else matters if this is wrong.
 This is the whole game in an Odyssey-like, and it is the phase most likely to be rushed.
 
-- [ ] Get an Xbox One controller onto the MacBook over USB
+**Status: mechanics built, tuning blocked on hardware.**
+
+Built and covered by `tests/MovementCheck.tscn`:
+
+- [x] Camera recenter on one button, swinging the view back behind the character. This replaced an automatic assist that followed the direction of travel; see the note below.
+- [x] Long jump: jumping while already running gives a longer, flatter arc, with no extra button to learn
+- [x] Tuning overlay on F3 or gamepad Back, reporting raw stick position, deadzone, speed, jump state and assist state
+- [x] Test level has two raised platforms and a gap that a normal running jump cannot clear
+- [x] Fixed character facing, which was inverted and would have run a real model backwards
+
+Blocked until a controller is attached:
+
+- [ ] **Get a controller macOS will actually expose.** Everything below depends on this. See the note on controllers below; a wired Xbox pad will not do.
 - [ ] Retune `max_speed`, `acceleration`, `friction`, `air_acceleration` against a real stick
 - [ ] Retune `jump_velocity`, `gravity_rise`, `gravity_fall`, `jump_cut`
-- [ ] Tune `camera_speed` and the pitch clamp, then add camera assist that eases toward the direction of travel
-- [ ] Verify deadzone against the actual controller, not the 0.2 guess
-- [ ] Add a long-jump or dive so movement has expression beyond a hop
+- [ ] Tune `camera_speed`, the pitch clamp, and `camera_recenter_speed`
+- [ ] Tune `long_jump_boost`, `long_jump_height` and `long_jump_speed_fraction`, then resize the test gap to match
+- [ ] Verify the deadzone against the actual controller instead of the 0.2 guess
 - [ ] Watch him play and note every place he fights the controls
 
 **Done when:** he can cross the test level and land on a raised platform without help, and chooses to keep moving for fun.
+
+### Wired Xbox controllers do not work on macOS
+
+A wired Xbox pad can be plugged in, powered, enumerated on the USB bus, and completely invisible to Godot.
+
+Wired Xbox controllers speak XInput, a Microsoft protocol, and present as USB class 255 / subclass 71 / protocol 208 rather than as HID.
+macOS ships no XInput driver, so it never creates an `IOHIDDevice` for them.
+Godot and SDL read controllers through HID, so there is nothing to find.
+A PowerA "Xbox Series X Wired Controller" tested on this machine reported zero joypads to Godot, windowed and headless alike, while sitting plainly in `system_profiler SPUSBDataType`.
+
+What does work on macOS is a genuine **Xbox Wireless Controller paired over Bluetooth** (Series X|S, or the 2016-or-later Model 1708), which Apple supports natively.
+Wired-only pads have no radio and cannot be paired at all.
+
+Third-party macOS XInput drivers exist but are kernel extensions, largely unmaintained, and heavily restricted on Apple Silicon. Not worth the risk.
+
+None of this affects shipping: the Windows PC has native XInput, so a wired pad is fine there. It only blocks tuning on the Mac.
+
+Check any controller before trusting it:
+
+```sh
+godot --path . res://tests/PadProbe.tscn
+```
+
+It prints the device name, GUID, whether Godot has a mapping for it, live stick values, and resting drift, which is the number the deadzone actually has to cover.
+
+### Why there is no automatic camera
+
+The first attempt had the camera ease itself toward the direction of travel.
+That cannot work here, and the reason is worth keeping.
+
+Movement is camera-relative, so rotating the camera toward the travel heading rotates the heading as well, and the camera then chases a target it is itself moving.
+Holding a strafe spun the view at roughly 144 degrees per second and never converged; a diagonal spun at half that.
+Only straight-ahead input was stable, because there the target already equals the current yaw.
+
+Gating the assist on "no lateral input" would have made it do nothing at all, since the only cases it acted on were the ones that spiralled.
+A fixed, player-initiated target is the only safe form, which is what the recenter button is.
+Three cases in `tests/MovementCheck.tscn` assert the camera never moves on its own again.
 
 ## Phase 2 - Character and animation
 

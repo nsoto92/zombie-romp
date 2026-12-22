@@ -7,6 +7,10 @@ extends CharacterBody3D
 ## deliberately generous. Retune them with a thumbstick in hand, never with
 ## a keyboard - a keyboard cannot produce partial stick deflection, so
 ## acceleration and run thresholds cannot be judged from it.
+##
+## EVERY NUMBER BELOW IS AN UNTESTED GUESS until it has been checked against
+## a real controller. Use the tuning overlay (F3, or Back on a gamepad) to
+## watch what the stick actually sends while adjusting them.
 
 @export_group("Movement")
 @export var max_speed := 7.0
@@ -23,10 +27,34 @@ extends CharacterBody3D
 @export var coyote_time := 0.15
 @export var jump_buffer := 0.18
 
+@export_group("Long jump")
+## Jumping while already running gives a longer, flatter arc. No extra button:
+## a six-year-old will discover this by running and jumping, which is exactly
+## the habit worth rewarding.
+@export var long_jump_enabled := true
+## Fraction of max_speed that counts as "running".
+@export var long_jump_speed_fraction := 0.75
+@export var long_jump_boost := 1.6
+## Multiplier on jump height, below 1 so the arc flattens instead of climbing.
+@export var long_jump_height := 0.85
+
 @export_group("Camera")
 @export var camera_speed := 2.5
 @export var pitch_min := -0.55
 @export var pitch_max := 0.50
+
+@export_group("Camera recenter")
+## Manual camera control is harder for a young player than movement is, so one
+## button swings the view back behind the character.
+##
+## This replaced an automatic assist that followed the direction of travel.
+## That could not work: movement is camera-relative, so rotating the camera
+## toward the travel heading rotates the heading too, and the camera chases it
+## forever. Holding a strafe spun the view at about 144 degrees per second
+## without ever converging. Only a fixed target is safe here.
+@export var camera_recenter_speed := 7.0
+## Radians from the target at which recentering snaps shut and stops.
+@export var camera_recenter_epsilon := 0.02
 
 @export_group("Combat")
 @export var attack_cooldown := 0.4
@@ -38,9 +66,14 @@ extends CharacterBody3D
 
 var input := PlayerInput.new(-1)
 
+## Read by the tuning overlay and the tests. Not for gameplay logic.
+var did_long_jump := false
+var camera_recentering := false
+
 var _coyote := 0.0
 var _buffer := 0.0
 var _cooldown_timer := 0.0
+var _recenter_target := 0.0
 
 
 func _ready() -> void:
@@ -59,11 +92,49 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 
+func planar_speed() -> float:
+	return Vector2(velocity.x, velocity.z).length()
+
+
 func _update_camera(delta: float) -> void:
-	camera_pivot.rotate_y(-input.camera.x * camera_speed * delta)
-	spring_arm.rotation.x = clampf(
-		spring_arm.rotation.x - input.camera.y * camera_speed * delta,
-		pitch_min, pitch_max)
+	# Manual control always wins and cancels any recenter in progress.
+	if input.camera.length() > 0.01:
+		camera_recentering = false
+		camera_pivot.rotate_y(-input.camera.x * camera_speed * delta)
+		spring_arm.rotation.x = clampf(
+			spring_arm.rotation.x - input.camera.y * camera_speed * delta,
+			pitch_min, pitch_max)
+		return
+
+	if input.recenter_just_pressed:
+		_begin_recenter()
+
+	if camera_recentering:
+		_advance_recenter(delta)
+
+
+## Captures a FIXED target yaw: where the camera must end up to sit behind the
+## character as it faces right now.
+##
+## The target is captured once, on the button press, and never recomputed.
+## Re-reading it each frame would reintroduce the feedback loop that made the
+## old automatic assist spin forever, because the character's facing follows a
+## travel direction that is itself camera-relative.
+##
+## mesh_root and camera_pivot share a yaw convention: for a direction d, both
+## use atan2(-d.x, -d.z), since a Godot node's forward is its -Z. So the
+## character's facing yaw is already the yaw the camera wants.
+func _begin_recenter() -> void:
+	camera_recentering = true
+	_recenter_target = mesh_root.rotation.y
+
+
+func _advance_recenter(delta: float) -> void:
+	camera_pivot.rotation.y = lerp_angle(
+		camera_pivot.rotation.y, _recenter_target, camera_recenter_speed * delta)
+	if absf(angle_difference(camera_pivot.rotation.y, _recenter_target)) < camera_recenter_epsilon:
+		camera_pivot.rotation.y = _recenter_target
+		camera_recentering = false
 
 
 func _update_timers(delta: float) -> void:
@@ -85,13 +156,30 @@ func _update_attack(delta: float) -> void:
 		_swing()
 
 
-## Sweep whatever is already inside the hitbox. Toggling Area3D.monitoring on
-## at the moment of the swing would miss bodies that are standing in it,
-## because overlaps are only refreshed on the next physics frame.
+## Bonks the single nearest target inside the hitbox.
+##
+## Reads whatever is ALREADY inside the area. Toggling Area3D.monitoring on at
+## the moment of the swing would miss bodies standing in it, because overlaps
+## only refresh on the next physics frame.
+##
+## One swing defeats one zombie, deliberately. Hitting everything in the area
+## meant a cluster all burst at once, which reads as a glitch rather than a
+## hit and removes any reason to position yourself. Distance is measured from
+## the hitbox centre rather than the player, so the zombie most squarely in
+## front is the one that gets hit.
 func _swing() -> void:
+	var target: Node3D = null
+	var closest := INF
+	var centre := attack_area.global_position
 	for body in attack_area.get_overlapping_bodies():
-		if body.has_method(&"bonk"):
-			body.bonk()
+		if not body.has_method(&"bonk"):
+			continue
+		var d: float = centre.distance_squared_to(body.global_position)
+		if d < closest:
+			closest = d
+			target = body
+	if target != null:
+		target.bonk()
 
 
 func _update_movement(delta: float) -> void:
@@ -112,7 +200,10 @@ func _update_movement(delta: float) -> void:
 
 	if wish.length_squared() > 0.001:
 		planar = planar.move_toward(wish, accel * delta)
-		var target_yaw := atan2(direction.x, direction.z)
+		# Godot meshes face -Z, so facing direction d is atan2(-d.x, -d.z).
+		# Using atan2(d.x, d.z) here would run the character backwards once a
+		# real model replaces the symmetric placeholder capsule.
+		var target_yaw := atan2(-direction.x, -direction.z)
 		mesh_root.rotation.y = lerp_angle(mesh_root.rotation.y, target_yaw, turn_speed * delta)
 	elif is_on_floor():
 		planar = planar.move_toward(Vector3.ZERO, friction * delta)
@@ -120,16 +211,27 @@ func _update_movement(delta: float) -> void:
 	velocity.x = planar.x
 	velocity.z = planar.z
 
+	_try_jump()
+
+	var g := gravity_rise if velocity.y > 0.0 else gravity_fall
+	velocity.y -= g * delta
+
+
+func _try_jump() -> void:
 	if _buffer > 0.0 and _coyote > 0.0:
-		velocity.y = jump_velocity
+		var running := planar_speed() >= max_speed * long_jump_speed_fraction
+		did_long_jump = long_jump_enabled and running
+		if did_long_jump:
+			velocity.y = jump_velocity * long_jump_height
+			velocity.x *= long_jump_boost
+			velocity.z *= long_jump_boost
+		else:
+			velocity.y = jump_velocity
 		_buffer = 0.0
 		_coyote = 0.0
 	elif velocity.y > 0.0 and not input.jump_held:
 		# Releasing the button early shortens the hop.
 		velocity.y *= jump_cut
-
-	var g := gravity_rise if velocity.y > 0.0 else gravity_fall
-	velocity.y -= g * delta
 
 
 func _on_died() -> void:
@@ -138,4 +240,6 @@ func _on_died() -> void:
 
 func _on_respawned() -> void:
 	velocity = Vector3.ZERO
+	did_long_jump = false
+	camera_recentering = false
 	global_transform = GameState.checkpoint
