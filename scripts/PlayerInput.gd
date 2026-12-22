@@ -21,9 +21,11 @@ var camera: Vector2 = Vector2.ZERO
 var jump_just_pressed: bool = false
 var jump_held: bool = false
 var attack_just_pressed: bool = false
+var recenter_just_pressed: bool = false
 
 var _jump_prev: bool = false
 var _attack_prev: bool = false
+var _recenter_prev: bool = false
 
 
 func _init(p_device: int = -1) -> void:
@@ -35,13 +37,17 @@ func poll() -> void:
 	if device < 0:
 		move = Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back", deadzone)
 		camera = Input.get_vector(&"camera_left", &"camera_right", &"camera_up", &"camera_down", deadzone)
-		_update_buttons(Input.is_action_pressed(&"jump"), Input.is_action_pressed(&"attack"))
+		_update_buttons(
+			Input.is_action_pressed(&"jump"),
+			Input.is_action_pressed(&"attack"),
+			Input.is_action_pressed(&"camera_recenter"))
 	else:
 		move = _apply_deadzone(raw_stick(JOY_AXIS_LEFT_X, JOY_AXIS_LEFT_Y))
 		camera = _apply_deadzone(raw_stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y))
 		_update_buttons(
 			Input.is_joy_button_pressed(device, JOY_BUTTON_A),
-			Input.is_joy_button_pressed(device, JOY_BUTTON_X))
+			Input.is_joy_button_pressed(device, JOY_BUTTON_X),
+			Input.is_joy_button_pressed(device, JOY_BUTTON_LEFT_SHOULDER))
 
 
 ## Stick position with NO deadzone applied, straight from the driver.
@@ -74,9 +80,11 @@ func has_gamepad() -> bool:
 	return not Input.get_connected_joypads().is_empty()
 
 
-func _update_buttons(jump: bool, attack: bool) -> void:
+func _update_buttons(jump: bool, attack: bool, recenter: bool) -> void:
 	jump_just_pressed = jump and not _jump_prev
 	jump_held = jump
 	attack_just_pressed = attack and not _attack_prev
+	recenter_just_pressed = recenter and not _recenter_prev
 	_jump_prev = jump
 	_attack_prev = attack
+	_recenter_prev = recenter

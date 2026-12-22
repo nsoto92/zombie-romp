@@ -43,18 +43,18 @@ extends CharacterBody3D
 @export var pitch_min := -0.55
 @export var pitch_max := 0.50
 
-@export_group("Camera assist")
-## Manual camera control is usually harder for a young player than movement is,
-## so the camera drifts back behind the direction of travel on its own.
-@export var camera_assist := true
-@export var camera_assist_strength := 1.6
-## Seconds the camera stick must be idle before assist takes over. Manual
-## input always wins and resets this: assist that fights the player is worse
-## than no assist at all.
-@export var camera_assist_delay := 0.9
-## Assist only engages above this fraction of max_speed, so standing still
-## does not slowly spin the view.
-@export var camera_assist_min_speed_fraction := 0.25
+@export_group("Camera recenter")
+## Manual camera control is harder for a young player than movement is, so one
+## button swings the view back behind the character.
+##
+## This replaced an automatic assist that followed the direction of travel.
+## That could not work: movement is camera-relative, so rotating the camera
+## toward the travel heading rotates the heading too, and the camera chases it
+## forever. Holding a strafe spun the view at about 144 degrees per second
+## without ever converging. Only a fixed target is safe here.
+@export var camera_recenter_speed := 7.0
+## Radians from the target at which recentering snaps shut and stops.
+@export var camera_recenter_epsilon := 0.02
 
 @export_group("Combat")
 @export var attack_cooldown := 0.4
@@ -68,12 +68,12 @@ var input := PlayerInput.new(-1)
 
 ## Read by the tuning overlay and the tests. Not for gameplay logic.
 var did_long_jump := false
-var camera_assist_active := false
+var camera_recentering := false
 
 var _coyote := 0.0
 var _buffer := 0.0
 var _cooldown_timer := 0.0
-var _camera_idle := 0.0
+var _recenter_target := 0.0
 
 
 func _ready() -> void:
@@ -97,34 +97,44 @@ func planar_speed() -> float:
 
 
 func _update_camera(delta: float) -> void:
+	# Manual control always wins and cancels any recenter in progress.
 	if input.camera.length() > 0.01:
-		_camera_idle = 0.0
-		camera_assist_active = false
+		camera_recentering = false
 		camera_pivot.rotate_y(-input.camera.x * camera_speed * delta)
 		spring_arm.rotation.x = clampf(
 			spring_arm.rotation.x - input.camera.y * camera_speed * delta,
 			pitch_min, pitch_max)
 		return
 
-	_camera_idle += delta
-	camera_assist_active = false
-	if camera_assist and _camera_idle >= camera_assist_delay:
-		_apply_camera_assist(delta)
+	if input.recenter_just_pressed:
+		_begin_recenter()
+
+	if camera_recentering:
+		_advance_recenter(delta)
 
 
-## Eases the pivot around so the camera looks along the direction of travel.
+## Captures a FIXED target yaw: where the camera must end up to sit behind the
+## character as it faces right now.
 ##
-## The pivot's forward is its -Z, which for a yaw of t is (-sin t, 0, -cos t).
-## Solving that for a travel direction d gives yaw = atan2(-d.x, -d.z).
-func _apply_camera_assist(delta: float) -> void:
-	var planar := Vector3(velocity.x, 0.0, velocity.z)
-	if planar.length() < max_speed * camera_assist_min_speed_fraction:
-		return
-	camera_assist_active = true
-	var d := planar.normalized()
-	var target := atan2(-d.x, -d.z)
+## The target is captured once, on the button press, and never recomputed.
+## Re-reading it each frame would reintroduce the feedback loop that made the
+## old automatic assist spin forever, because the character's facing follows a
+## travel direction that is itself camera-relative.
+##
+## mesh_root and camera_pivot share a yaw convention: for a direction d, both
+## use atan2(-d.x, -d.z), since a Godot node's forward is its -Z. So the
+## character's facing yaw is already the yaw the camera wants.
+func _begin_recenter() -> void:
+	camera_recentering = true
+	_recenter_target = mesh_root.rotation.y
+
+
+func _advance_recenter(delta: float) -> void:
 	camera_pivot.rotation.y = lerp_angle(
-		camera_pivot.rotation.y, target, camera_assist_strength * delta)
+		camera_pivot.rotation.y, _recenter_target, camera_recenter_speed * delta)
+	if absf(angle_difference(camera_pivot.rotation.y, _recenter_target)) < camera_recenter_epsilon:
+		camera_pivot.rotation.y = _recenter_target
+		camera_recentering = false
 
 
 func _update_timers(delta: float) -> void:
@@ -214,4 +224,5 @@ func _on_died() -> void:
 func _on_respawned() -> void:
 	velocity = Vector3.ZERO
 	did_long_jump = false
+	camera_recentering = false
 	global_transform = GameState.checkpoint

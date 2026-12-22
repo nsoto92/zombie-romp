@@ -79,6 +79,7 @@ godot --headless --path . --export-release "Windows Desktop" export/windows/Zomb
 | Camera | Arrow keys | Right stick |
 | Jump | Space | A |
 | Attack | J | X |
+| Recenter camera | R | LB |
 | Tuning overlay | F3 | Back |
 
 Keyboard cannot produce partial stick deflection, so **movement and camera feel cannot be judged from it**.
@@ -139,7 +140,7 @@ This is the whole game in an Odyssey-like, and it is the phase most likely to be
 
 Built and covered by `tests/MovementCheck.tscn`:
 
-- [x] Camera assist that eases the view behind the direction of travel, with manual input always winning and resetting its timer
+- [x] Camera recenter on one button, swinging the view back behind the character. This replaced an automatic assist that followed the direction of travel; see the note below.
 - [x] Long jump: jumping while already running gives a longer, flatter arc, with no extra button to learn
 - [x] Tuning overlay on F3 or gamepad Back, reporting raw stick position, deadzone, speed, jump state and assist state
 - [x] Test level has two raised platforms and a gap that a normal running jump cannot clear
@@ -150,12 +151,25 @@ Blocked until a controller is attached:
 - [ ] **Get an Xbox One controller onto the MacBook over USB.** Everything below depends on this.
 - [ ] Retune `max_speed`, `acceleration`, `friction`, `air_acceleration` against a real stick
 - [ ] Retune `jump_velocity`, `gravity_rise`, `gravity_fall`, `jump_cut`
-- [ ] Tune `camera_speed`, the pitch clamp, and the three `camera_assist_*` values
+- [ ] Tune `camera_speed`, the pitch clamp, and `camera_recenter_speed`
 - [ ] Tune `long_jump_boost`, `long_jump_height` and `long_jump_speed_fraction`, then resize the test gap to match
 - [ ] Verify the deadzone against the actual controller instead of the 0.2 guess
 - [ ] Watch him play and note every place he fights the controls
 
 **Done when:** he can cross the test level and land on a raised platform without help, and chooses to keep moving for fun.
+
+### Why there is no automatic camera
+
+The first attempt had the camera ease itself toward the direction of travel.
+That cannot work here, and the reason is worth keeping.
+
+Movement is camera-relative, so rotating the camera toward the travel heading rotates the heading as well, and the camera then chases a target it is itself moving.
+Holding a strafe spun the view at roughly 144 degrees per second and never converged; a diagonal spun at half that.
+Only straight-ahead input was stable, because there the target already equals the current yaw.
+
+Gating the assist on "no lateral input" would have made it do nothing at all, since the only cases it acted on were the ones that spiralled.
+A fixed, player-initiated target is the only safe form, which is what the recenter button is.
+Three cases in `tests/MovementCheck.tscn` assert the camera never moves on its own again.
 
 ## Phase 2 - Character and animation
 

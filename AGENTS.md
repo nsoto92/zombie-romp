@@ -96,6 +96,20 @@ These cost real time to find. Do not rediscover them.
 - **Navigation mesh must agree with the navigation map.**
   `cell_size` and `cell_height` are 0.25 to match the project default map, and `agent_height` is 1.75 so it lands on a whole number of voxels.
   Mismatches produce rasterization warnings.
+- **Scripts are tab-indented, and `unexpand` also converts comment alignment.**
+  A string replacement written with spaces will silently fail to match an already-converted file, and Python's `str.replace` reports nothing when it matches nothing.
+  This silently dropped two edits in one session, one of them in a code path with no test coverage.
+  Match on a short unique substring and replace by line index, or verify with `grep` immediately after every scripted edit.
+- **Code that only runs when something is visible needs its own test.**
+  `TuningHUD._report()` builds its text only while the overlay is shown, so a reference to a deleted property passed every suite and the headless run, and would only have failed on an F3 press.
+  `tests/MovementCheck.tscn` now calls `_report()` directly.
+  Note the limit: a GDScript runtime error aborts the test function rather than failing an assertion, so a break there shows up as the suite hanging without printing its summary, not as a clean FAIL.
+- **Never let the camera follow the travel heading.**
+  Movement is camera-relative, so a camera that rotates toward the direction of travel rotates that direction too and chases itself forever.
+  Holding a strafe spun the view at about 144 deg/s with no convergence.
+  Gating it on lateral input makes it inert, because the spiralling cases are the only ones it would act on.
+  Camera automation here must target a FIXED yaw, captured once, which is what `_begin_recenter()` does.
+  Three regression cases in `tests/MovementCheck.tscn` guard this.
 - **Godot meshes face -Z.**
   To face a direction `d`, a node's `rotation.y` must be `atan2(-d.x, -d.z)`.
   Using `atan2(d.x, d.z)` points it 180 degrees the wrong way, which is invisible on a symmetric capsule and obvious the moment a real model arrives.
@@ -189,6 +203,7 @@ The mechanics are built. What remains is tuning, and all of it is blocked on one
   Every tuning value in `Player.gd` and `PlayerInput.deadzone` is an untested guess.
   Use the tuning overlay (F3, or Back on a gamepad) to read what the stick actually sends rather than guessing again.
 - Retune movement, jump, camera and long-jump values against a real stick, then resize the test level's 6-unit gap to match whatever the long jump can really clear.
+- Decide whether a six-year-old will reach for LB to recenter at all, or whether the camera needs position-based framing instead. Watch him before building more camera behaviour.
 - Verify the 0.2 deadzone against real resting drift.
 - Observe him playing and record where he fights the controls.
 

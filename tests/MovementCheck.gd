@@ -82,37 +82,81 @@ func _run() -> void:
 		travel.length() > 0.1 and fwd.normalized().dot(travel) > 0.95,
 		"mesh_fwd=%v travel=%v dot=%.3f" % [fwd.normalized(), travel, fwd.normalized().dot(travel)])
 
-	# ---- camera assist ----
+	# ---- REGRESSION: the camera must never move on its own ----
+	# An earlier automatic assist followed the travel heading. Because movement
+	# is camera-relative that fed back on itself and spun the view forever:
+	# holding a strafe rotated it about 144 deg/s and never converged. Any
+	# movement input with no camera input must leave the yaw untouched.
+	for case in [
+		{"name": "forward", "mv": Vector2(0, -1)},
+		{"name": "strafe", "mv": Vector2(1, 0)},
+		{"name": "diagonal", "mv": Vector2(1, -1).normalized()},
+	]:
+		p.velocity = Vector3.ZERO
+		p.camera_pivot.rotation.y = 0.0
+		p.mesh_root.rotation.y = 0.0
+		p.input.move = case["mv"]
+		p.input.camera = Vector2.ZERO
+		p.input.recenter_just_pressed = false
+		for i in 180:
+			p._update_movement(1.0 / 60.0)
+			p._update_camera(1.0 / 60.0)
+		var drift: float = absf(rad_to_deg(p.camera_pivot.rotation.y))
+		_check("camera stays put while moving (%s), no camera input" % case["name"],
+			drift < 0.01, "drifted %.1f deg over 3s" % drift)
+
+	# ---- camera recenter ----
 	p.input.move = Vector2.ZERO
-	p.velocity = Vector3(0, 0, -p.max_speed)	  # travelling toward -Z
-	p.camera_pivot.rotation.y = PI				  # looking the wrong way
-	p._camera_idle = p.camera_assist_delay + 1.0
-	for i in 120:
-		p._update_camera(1.0 / 60.0)
-	var want := atan2(-p.velocity.normalized().x, -p.velocity.normalized().z)
-	var diff: float = absf(angle_difference(p.camera_pivot.rotation.y, want))
-	_check("camera assist swings the view behind the direction of travel",
-		diff < 0.15, "off by %.3f rad" % diff)
-	_check("camera assist reports itself active", p.camera_assist_active)
-
-	# assist must stay out of the way when barely moving
-	p.velocity = Vector3(0, 0, -p.max_speed * 0.1)
+	p.velocity = Vector3.ZERO
+	p.mesh_root.rotation.y = 0.0
 	p.camera_pivot.rotation.y = PI
-	p._camera_idle = p.camera_assist_delay + 1.0
-	for i in 60:
+	p.input.camera = Vector2.ZERO
+	p.input.recenter_just_pressed = true
+	p._update_camera(1.0 / 60.0)
+	p.input.recenter_just_pressed = false
+	_check("recenter starts on the button press", p.camera_recentering)
+	for i in 180:
 		p._update_camera(1.0 / 60.0)
-	_check("camera assist stays idle at low speed",
-		is_equal_approx(p.camera_pivot.rotation.y, PI) and not p.camera_assist_active,
-		"yaw=%.3f active=%s" % [p.camera_pivot.rotation.y, p.camera_assist_active])
+	var off: float = absf(angle_difference(p.camera_pivot.rotation.y, p.mesh_root.rotation.y))
+	_check("recenter ends behind the character and stops",
+		off < 0.001 and not p.camera_recentering,
+		"off=%.4f rad still_running=%s" % [off, p.camera_recentering])
 
-	# manual camera input must win and reset the idle timer
-	p.velocity = Vector3(0, 0, -p.max_speed)
-	p._camera_idle = 99.0
+	# The target is captured once on the press. While strafing the character
+	# keeps turning, so a target re-read each frame would never be reached.
+	p.velocity = Vector3.ZERO
+	p.mesh_root.rotation.y = 0.0
+	p.camera_pivot.rotation.y = PI
+	p.input.move = Vector2(1, 0)
+	p.input.recenter_just_pressed = true
+	p._update_camera(1.0 / 60.0)
+	p.input.recenter_just_pressed = false
+	for i in 240:
+		p._update_movement(1.0 / 60.0)
+		p._update_camera(1.0 / 60.0)
+	_check("recenter terminates even while steering", not p.camera_recentering)
+
+	# Manual camera input cancels a recenter in progress.
+	p.input.move = Vector2.ZERO
+	p.camera_pivot.rotation.y = PI
+	p.input.recenter_just_pressed = true
+	p._update_camera(1.0 / 60.0)
+	p.input.recenter_just_pressed = false
 	p.input.camera = Vector2(1, 0)
 	p._update_camera(1.0 / 60.0)
-	_check("manual camera input overrides assist and resets its timer",
-		not p.camera_assist_active and p._camera_idle == 0.0,
-		"active=%s idle=%.2f" % [p.camera_assist_active, p._camera_idle])
+	_check("manual camera input cancels a recenter", not p.camera_recentering)
+
+	# ---- tuning overlay ----
+	# _report() only runs while the overlay is visible, so nothing else in this
+	# suite touches it. A stale property reference here used to survive every
+	# check and only blow up on an F3 press in a real session.
+	var overlay: CanvasLayer = level.get_node_or_null("TuningHUD")
+	_check("tuning overlay is present in the test level", overlay != null)
+	if overlay != null:
+		var report: String = overlay._report()
+		_check("overlay report builds without touching removed properties",
+			report.contains("cam recenter") and report.contains("speed") and report.contains("INPUT"),
+			"report=%s" % report.substr(0, 80))
 
 	print("")
 	if failures.is_empty():
