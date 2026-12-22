@@ -18,6 +18,9 @@ If a change breaks one of these, the change is wrong, not the rule.
   Losing progress is the fastest way to end a play session in tears.
 - **No gore.**
   Bonked zombies burst into particles and vanish.
+- **One swing defeats one zombie.**
+  Hitting a whole cluster at once reads as a glitch rather than a hit, and removes any reason to position yourself.
+  The nearest target to the hitbox centre is the one that takes it.
 - **Controller first.**
   Every action is bound to both keyboard and gamepad from the start.
   Keyboard exists for development convenience, not as the real control scheme.
@@ -61,7 +64,7 @@ godot --path .
 godot -e --path .
 
 # Headless checks (each exits non-zero on failure)
-godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 9 assertions
+godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 11 assertions
 godot --headless --path . res://tests/MovementCheck.tscn   # movement + level geometry, 22 assertions
 
 # What can Godot actually see of an attached controller? Must be WINDOWED.

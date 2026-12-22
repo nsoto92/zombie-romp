@@ -156,13 +156,30 @@ func _update_attack(delta: float) -> void:
 		_swing()
 
 
-## Sweep whatever is already inside the hitbox. Toggling Area3D.monitoring on
-## at the moment of the swing would miss bodies that are standing in it,
-## because overlaps are only refreshed on the next physics frame.
+## Bonks the single nearest target inside the hitbox.
+##
+## Reads whatever is ALREADY inside the area. Toggling Area3D.monitoring on at
+## the moment of the swing would miss bodies standing in it, because overlaps
+## only refresh on the next physics frame.
+##
+## One swing defeats one zombie, deliberately. Hitting everything in the area
+## meant a cluster all burst at once, which reads as a glitch rather than a
+## hit and removes any reason to position yourself. Distance is measured from
+## the hitbox centre rather than the player, so the zombie most squarely in
+## front is the one that gets hit.
 func _swing() -> void:
+	var target: Node3D = null
+	var closest := INF
+	var centre := attack_area.global_position
 	for body in attack_area.get_overlapping_bodies():
-		if body.has_method(&"bonk"):
-			body.bonk()
+		if not body.has_method(&"bonk"):
+			continue
+		var d: float = centre.distance_squared_to(body.global_position)
+		if d < closest:
+			closest = d
+			target = body
+	if target != null:
+		target.bonk()
 
 
 func _update_movement(delta: float) -> void:

@@ -62,6 +62,33 @@ func _run() -> void:
 	else:
 		_check("bonked zombie is freed", false, "victim already gone before the swing")
 
+	# ---- one swing must defeat one zombie, not a crowd ----
+	# A swing used to bonk every body inside the hitbox, so a cluster of
+	# zombies all burst at once. That reads as a glitch rather than a hit,
+	# and it removes any reason to position yourself.
+	var zombie_scene: PackedScene = load("res://scenes/enemies/Zombie.tscn")
+	var crowd: Array[CharacterBody3D] = []
+	var hit_centre: Vector3 = player.get_node("MeshRoot/AttackArea").global_position
+	for i in 3:
+		var z: CharacterBody3D = zombie_scene.instantiate()
+		level.get_node("Zombies").add_child(z)
+		# Clustered tightly around the hitbox centre, all comfortably inside it.
+		z.global_position = hit_centre + Vector3(0.25 * (i - 1), 0.0, 0.25 * (i - 1))
+		crowd.append(z)
+	await get_tree().create_timer(0.4).timeout
+
+	var inside: int = player.get_node("MeshRoot/AttackArea").get_overlapping_bodies().size()
+	_check("all three crowd zombies are inside the hitbox", inside >= 3, "inside=%d" % inside)
+
+	player._swing()
+	await get_tree().create_timer(1.2).timeout
+	var alive: int = 0
+	for z in crowd:
+		if is_instance_valid(z):
+			alive += 1
+	_check("one swing defeats exactly one of a crowd",
+		alive == 2, "%d of 3 survived, expected 2" % alive)
+
 	# Hearts and invulnerability window.
 	GameState.hearts = GameState.MAX_HEARTS
 	GameState._invulnerable_until = 0.0

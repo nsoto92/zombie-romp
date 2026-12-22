@@ -24,6 +24,8 @@ A change that violates one is a bug, not a tradeoff.
    Running out of hearts refills them and returns the player to the last checkpoint.
 2. **No gore.**
    Enemies burst into particles.
+   One swing defeats exactly one enemy: the nearest to the hitbox centre.
+   Area-of-effect hits read as a glitch at this age and remove any reason to position yourself.
 3. **Controller first.**
    Every action gets both a keyboard and a gamepad binding, always.
 4. **Forgiving movement.**
@@ -90,6 +92,10 @@ These cost real time to find. Do not rediscover them.
 - **Tests run as a scene, not a `--script` main loop.**
   A custom main loop does not get the project's autoload globals, so `GameState` fails to resolve and every gameplay script fails to compile.
   That is why `tests/SliceCheck.tscn` exists instead of a bare script.
+- **An attack hitbox contains more than one enemy more often than you expect.**
+  `_swing()` iterating every overlapping body meant a cluster of zombies all burst from one hit.
+  The hitbox is a 1.4-radius sphere, so three zombies walking together fit inside it easily, and they do group up because they all path to the same target.
+  It picks the nearest body to the hitbox centre now, and `tests/SliceCheck.tscn` spawns a deliberate cluster to guard it.
 - **Do not toggle `Area3D.monitoring` to time a hitbox.**
   Overlaps only refresh on the next physics frame, so enabling it at the moment of a swing misses bodies already standing inside.
   `Player._swing()` sweeps `get_overlapping_bodies()` instead.
