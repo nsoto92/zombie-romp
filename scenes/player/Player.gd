@@ -7,6 +7,10 @@ extends CharacterBody3D
 ## deliberately generous. Retune them with a thumbstick in hand, never with
 ## a keyboard - a keyboard cannot produce partial stick deflection, so
 ## acceleration and run thresholds cannot be judged from it.
+##
+## EVERY NUMBER BELOW IS AN UNTESTED GUESS until it has been checked against
+## a real controller. Use the tuning overlay (F3, or Back on a gamepad) to
+## watch what the stick actually sends while adjusting them.
 
 @export_group("Movement")
 @export var max_speed := 7.0
@@ -23,10 +27,34 @@ extends CharacterBody3D
 @export var coyote_time := 0.15
 @export var jump_buffer := 0.18
 
+@export_group("Long jump")
+## Jumping while already running gives a longer, flatter arc. No extra button:
+## a six-year-old will discover this by running and jumping, which is exactly
+## the habit worth rewarding.
+@export var long_jump_enabled := true
+## Fraction of max_speed that counts as "running".
+@export var long_jump_speed_fraction := 0.75
+@export var long_jump_boost := 1.6
+## Multiplier on jump height, below 1 so the arc flattens instead of climbing.
+@export var long_jump_height := 0.85
+
 @export_group("Camera")
 @export var camera_speed := 2.5
 @export var pitch_min := -0.55
 @export var pitch_max := 0.50
+
+@export_group("Camera assist")
+## Manual camera control is usually harder for a young player than movement is,
+## so the camera drifts back behind the direction of travel on its own.
+@export var camera_assist := true
+@export var camera_assist_strength := 1.6
+## Seconds the camera stick must be idle before assist takes over. Manual
+## input always wins and resets this: assist that fights the player is worse
+## than no assist at all.
+@export var camera_assist_delay := 0.9
+## Assist only engages above this fraction of max_speed, so standing still
+## does not slowly spin the view.
+@export var camera_assist_min_speed_fraction := 0.25
 
 @export_group("Combat")
 @export var attack_cooldown := 0.4
@@ -38,9 +66,14 @@ extends CharacterBody3D
 
 var input := PlayerInput.new(-1)
 
+## Read by the tuning overlay and the tests. Not for gameplay logic.
+var did_long_jump := false
+var camera_assist_active := false
+
 var _coyote := 0.0
 var _buffer := 0.0
 var _cooldown_timer := 0.0
+var _camera_idle := 0.0
 
 
 func _ready() -> void:
@@ -59,11 +92,39 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 
+func planar_speed() -> float:
+	return Vector2(velocity.x, velocity.z).length()
+
+
 func _update_camera(delta: float) -> void:
-	camera_pivot.rotate_y(-input.camera.x * camera_speed * delta)
-	spring_arm.rotation.x = clampf(
-		spring_arm.rotation.x - input.camera.y * camera_speed * delta,
-		pitch_min, pitch_max)
+	if input.camera.length() > 0.01:
+		_camera_idle = 0.0
+		camera_assist_active = false
+		camera_pivot.rotate_y(-input.camera.x * camera_speed * delta)
+		spring_arm.rotation.x = clampf(
+			spring_arm.rotation.x - input.camera.y * camera_speed * delta,
+			pitch_min, pitch_max)
+		return
+
+	_camera_idle += delta
+	camera_assist_active = false
+	if camera_assist and _camera_idle >= camera_assist_delay:
+		_apply_camera_assist(delta)
+
+
+## Eases the pivot around so the camera looks along the direction of travel.
+##
+## The pivot's forward is its -Z, which for a yaw of t is (-sin t, 0, -cos t).
+## Solving that for a travel direction d gives yaw = atan2(-d.x, -d.z).
+func _apply_camera_assist(delta: float) -> void:
+	var planar := Vector3(velocity.x, 0.0, velocity.z)
+	if planar.length() < max_speed * camera_assist_min_speed_fraction:
+		return
+	camera_assist_active = true
+	var d := planar.normalized()
+	var target := atan2(-d.x, -d.z)
+	camera_pivot.rotation.y = lerp_angle(
+		camera_pivot.rotation.y, target, camera_assist_strength * delta)
 
 
 func _update_timers(delta: float) -> void:
@@ -112,7 +173,10 @@ func _update_movement(delta: float) -> void:
 
 	if wish.length_squared() > 0.001:
 		planar = planar.move_toward(wish, accel * delta)
-		var target_yaw := atan2(direction.x, direction.z)
+		# Godot meshes face -Z, so facing direction d is atan2(-d.x, -d.z).
+		# Using atan2(d.x, d.z) here would run the character backwards once a
+		# real model replaces the symmetric placeholder capsule.
+		var target_yaw := atan2(-direction.x, -direction.z)
 		mesh_root.rotation.y = lerp_angle(mesh_root.rotation.y, target_yaw, turn_speed * delta)
 	elif is_on_floor():
 		planar = planar.move_toward(Vector3.ZERO, friction * delta)
@@ -120,16 +184,27 @@ func _update_movement(delta: float) -> void:
 	velocity.x = planar.x
 	velocity.z = planar.z
 
+	_try_jump()
+
+	var g := gravity_rise if velocity.y > 0.0 else gravity_fall
+	velocity.y -= g * delta
+
+
+func _try_jump() -> void:
 	if _buffer > 0.0 and _coyote > 0.0:
-		velocity.y = jump_velocity
+		var running := planar_speed() >= max_speed * long_jump_speed_fraction
+		did_long_jump = long_jump_enabled and running
+		if did_long_jump:
+			velocity.y = jump_velocity * long_jump_height
+			velocity.x *= long_jump_boost
+			velocity.z *= long_jump_boost
+		else:
+			velocity.y = jump_velocity
 		_buffer = 0.0
 		_coyote = 0.0
 	elif velocity.y > 0.0 and not input.jump_held:
 		# Releasing the button early shortens the hop.
 		velocity.y *= jump_cut
-
-	var g := gravity_rise if velocity.y > 0.0 else gravity_fall
-	velocity.y -= g * delta
 
 
 func _on_died() -> void:
@@ -138,4 +213,5 @@ func _on_died() -> void:
 
 func _on_respawned() -> void:
 	velocity = Vector3.ZERO
+	did_long_jump = false
 	global_transform = GameState.checkpoint

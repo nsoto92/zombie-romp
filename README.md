@@ -60,8 +60,9 @@ godot --path .
 # Open the editor
 godot -e --path .
 
-# Headless end-to-end check (exits non-zero on failure)
-godot --headless --path . res://tests/SliceCheck.tscn
+# Headless checks (each exits non-zero on failure)
+godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 9 assertions
+godot --headless --path . res://tests/MovementCheck.tscn   # movement mechanics, 10 assertions
 
 # Reimport assets without opening the editor
 godot --headless --import --path .
@@ -78,6 +79,7 @@ godot --headless --path . --export-release "Windows Desktop" export/windows/Zomb
 | Camera | Arrow keys | Right stick |
 | Jump | Space | A |
 | Attack | J | X |
+| Tuning overlay | F3 | Back |
 
 Keyboard cannot produce partial stick deflection, so **movement and camera feel cannot be judged from it**.
 Plug an Xbox controller into the Mac over USB before tuning any movement value.
@@ -92,6 +94,7 @@ scenes/player/            Player.tscn - CharacterBody3D + SpringArm3D camera
 scenes/enemies/           Zombie.tscn - CharacterBody3D + NavigationAgent3D
 scenes/levels/            TestLevel.tscn - throwaway proving ground
 scenes/ui/                HUD.tscn - hearts readout
+scenes/ui/TuningHUD.tscn   Dev overlay for controller tuning, debug builds only
 tests/                    Headless end-to-end checks
 assets/                   CC0 art and audio, tracked by git-lfs
 ```
@@ -131,12 +134,24 @@ Prove every tool in the chain works before investing in anything.
 Nothing else matters if this is wrong.
 This is the whole game in an Odyssey-like, and it is the phase most likely to be rushed.
 
-- [ ] Get an Xbox One controller onto the MacBook over USB
+**Status: mechanics built, tuning blocked on hardware.**
+
+Built and covered by `tests/MovementCheck.tscn`:
+
+- [x] Camera assist that eases the view behind the direction of travel, with manual input always winning and resetting its timer
+- [x] Long jump: jumping while already running gives a longer, flatter arc, with no extra button to learn
+- [x] Tuning overlay on F3 or gamepad Back, reporting raw stick position, deadzone, speed, jump state and assist state
+- [x] Test level has two raised platforms and a gap that a normal running jump cannot clear
+- [x] Fixed character facing, which was inverted and would have run a real model backwards
+
+Blocked until a controller is attached:
+
+- [ ] **Get an Xbox One controller onto the MacBook over USB.** Everything below depends on this.
 - [ ] Retune `max_speed`, `acceleration`, `friction`, `air_acceleration` against a real stick
 - [ ] Retune `jump_velocity`, `gravity_rise`, `gravity_fall`, `jump_cut`
-- [ ] Tune `camera_speed` and the pitch clamp, then add camera assist that eases toward the direction of travel
-- [ ] Verify deadzone against the actual controller, not the 0.2 guess
-- [ ] Add a long-jump or dive so movement has expression beyond a hop
+- [ ] Tune `camera_speed`, the pitch clamp, and the three `camera_assist_*` values
+- [ ] Tune `long_jump_boost`, `long_jump_height` and `long_jump_speed_fraction`, then resize the test gap to match
+- [ ] Verify the deadzone against the actual controller instead of the 0.2 guess
 - [ ] Watch him play and note every place he fights the controls
 
 **Done when:** he can cross the test level and land on a raised platform without help, and chooses to keep moving for fun.

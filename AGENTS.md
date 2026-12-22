@@ -96,6 +96,14 @@ These cost real time to find. Do not rediscover them.
 - **Navigation mesh must agree with the navigation map.**
   `cell_size` and `cell_height` are 0.25 to match the project default map, and `agent_height` is 1.75 so it lands on a whole number of voxels.
   Mismatches produce rasterization warnings.
+- **Godot meshes face -Z.**
+  To face a direction `d`, a node's `rotation.y` must be `atan2(-d.x, -d.z)`.
+  Using `atan2(d.x, d.z)` points it 180 degrees the wrong way, which is invisible on a symmetric capsule and obvious the moment a real model arrives.
+  This was a real bug in `Player.gd`, caught only by writing a test for it.
+- **A long jump that lowers the arc can gain no distance.**
+  Cutting jump height shortens airtime, which cancels a horizontal speed boost.
+  The first attempt gained 5% reach over a normal running jump, making the mechanic pointless.
+  Check reach arithmetically when touching these values; `tests/MovementCheck.tscn` asserts at least a 15% gain.
 - **Bake navigation from colliders, not meshes.**
   `geometry_parsed_geometry_type = 1`.
   Parsing visual meshes at runtime pulls geometry back off the GPU and stalls rendering.
@@ -124,7 +132,7 @@ Rules:
 
 # Status
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ## Accomplished
 
@@ -164,12 +172,15 @@ Ordered by the roadmap in `README.md`.
 
 ### Phase 1, movement feel, the current priority
 
+The mechanics are built. What remains is tuning, and all of it is blocked on one thing.
+
 - An Xbox One controller connected to the MacBook over USB.
-  **This blocks all movement tuning.**
-  A keyboard sends only 0 or 1, so acceleration curves, run thresholds, camera ramp and deadzones cannot be judged from it, and every tuning value currently in `Player.gd` is an untested guess.
-- Retune movement, jump and camera against a real stick.
-- Camera assist easing toward direction of travel, since manual camera control is usually harder for a six-year-old than movement.
-- An expressive move beyond a basic hop, such as a long jump or dive.
+  **This blocks every remaining Phase 1 item.**
+  A keyboard sends only 0 or 1, so acceleration curves, run thresholds, camera ramp and deadzones cannot be judged from it.
+  Every tuning value in `Player.gd` and `PlayerInput.deadzone` is an untested guess.
+  Use the tuning overlay (F3, or Back on a gamepad) to read what the stick actually sends rather than guessing again.
+- Retune movement, jump, camera and long-jump values against a real stick, then resize the test level's 6-unit gap to match whatever the long jump can really clear.
+- Verify the 0.2 deadzone against real resting drift.
 - Observe him playing and record where he fights the controls.
 
 ### Later phases

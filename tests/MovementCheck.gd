@@ -1,0 +1,139 @@
+extends Node
+
+## Headless checks for Phase 1 movement mechanics.
+##	 godot --headless --path . res://tests/MovementCheck.tscn
+##
+## These drive Player methods directly with physics processing disabled, so
+## the engine's own _physics_process cannot poll input and overwrite state
+## mid-assertion. That makes the checks deterministic.
+##
+## IMPORTANT: these verify mechanics, not feel. Feel needs a thumbstick and a
+## six-year-old. Passing here does not mean a value is well tuned.
+
+var failures: PackedStringArray = []
+
+
+func _check(label: String, condition: bool, detail: String = "") -> void:
+	if condition:
+		print("	 PASS  ", label)
+	else:
+		failures.append(label)
+		print("	 FAIL  ", label, "	 ", detail)
+
+
+func _ready() -> void:
+	_run()
+
+
+func _run() -> void:
+	print("Movement mechanics check")
+
+	var level: Node3D = load("res://scenes/levels/TestLevel.tscn").instantiate()
+	add_child(level)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var p: CharacterBody3D = level.get_node("Player")
+	p.set_physics_process(false)
+
+	# ---- long jump gating ----
+	_reset_jump(p, Vector3.ZERO)
+	p._try_jump()
+	_check("standing jump is a normal jump",
+		not p.did_long_jump and is_equal_approx(p.velocity.y, p.jump_velocity),
+		"long=%s vy=%.2f" % [p.did_long_jump, p.velocity.y])
+
+	_reset_jump(p, Vector3(p.max_speed * 0.5, 0, 0))
+	p._try_jump()
+	_check("jogging below the threshold does not long jump",
+		not p.did_long_jump, "long=%s" % p.did_long_jump)
+
+	_reset_jump(p, Vector3(p.max_speed, 0, 0))
+	p._try_jump()
+	var boosted: float = p.max_speed * p.long_jump_boost
+	_check("running jump becomes a long jump",
+		p.did_long_jump
+			and is_equal_approx(p.velocity.y, p.jump_velocity * p.long_jump_height)
+			and is_equal_approx(p.velocity.x, boosted),
+		"long=%s vy=%.2f vx=%.2f (want %.2f)" % [p.did_long_jump, p.velocity.y, p.velocity.x, boosted])
+
+	# ---- the long jump must actually gain reach, not just change the arc ----
+	var normal_reach := _reach(p, 1.0, 1.0)
+	var long_reach := _reach(p, p.long_jump_height, p.long_jump_boost)
+	_check("long jump travels meaningfully further than a running jump",
+		long_reach > normal_reach * 1.15,
+		"normal=%.2f long=%.2f (%+.0f%%)" % [normal_reach, long_reach, (long_reach / normal_reach - 1.0) * 100.0])
+
+	# ---- the test level's gap requires the technique ----
+	var gap := 6.0
+	_check("gap pad spacing needs a long jump to clear",
+		normal_reach < gap and long_reach > gap,
+		"gap=%.1f normal=%.2f long=%.2f" % [gap, normal_reach, long_reach])
+
+	# ---- facing: Godot meshes face -Z ----
+	p.velocity = Vector3.ZERO
+	p.input.move = Vector2(0, -1)		   # stick pushed "up" = forward
+	p.mesh_root.rotation.y = 0.0
+	for i in 60:
+		p._update_movement(1.0 / 60.0)
+	var fwd: Vector3 = -p.mesh_root.global_basis.z
+	var travel: Vector3 = Vector3(p.velocity.x, 0, p.velocity.z).normalized()
+	_check("character mesh faces its direction of travel",
+		travel.length() > 0.1 and fwd.normalized().dot(travel) > 0.95,
+		"mesh_fwd=%v travel=%v dot=%.3f" % [fwd.normalized(), travel, fwd.normalized().dot(travel)])
+
+	# ---- camera assist ----
+	p.input.move = Vector2.ZERO
+	p.velocity = Vector3(0, 0, -p.max_speed)	  # travelling toward -Z
+	p.camera_pivot.rotation.y = PI				  # looking the wrong way
+	p._camera_idle = p.camera_assist_delay + 1.0
+	for i in 120:
+		p._update_camera(1.0 / 60.0)
+	var want := atan2(-p.velocity.normalized().x, -p.velocity.normalized().z)
+	var diff: float = absf(angle_difference(p.camera_pivot.rotation.y, want))
+	_check("camera assist swings the view behind the direction of travel",
+		diff < 0.15, "off by %.3f rad" % diff)
+	_check("camera assist reports itself active", p.camera_assist_active)
+
+	# assist must stay out of the way when barely moving
+	p.velocity = Vector3(0, 0, -p.max_speed * 0.1)
+	p.camera_pivot.rotation.y = PI
+	p._camera_idle = p.camera_assist_delay + 1.0
+	for i in 60:
+		p._update_camera(1.0 / 60.0)
+	_check("camera assist stays idle at low speed",
+		is_equal_approx(p.camera_pivot.rotation.y, PI) and not p.camera_assist_active,
+		"yaw=%.3f active=%s" % [p.camera_pivot.rotation.y, p.camera_assist_active])
+
+	# manual camera input must win and reset the idle timer
+	p.velocity = Vector3(0, 0, -p.max_speed)
+	p._camera_idle = 99.0
+	p.input.camera = Vector2(1, 0)
+	p._update_camera(1.0 / 60.0)
+	_check("manual camera input overrides assist and resets its timer",
+		not p.camera_assist_active and p._camera_idle == 0.0,
+		"active=%s idle=%.2f" % [p.camera_assist_active, p._camera_idle])
+
+	print("")
+	if failures.is_empty():
+		print("All checks passed.")
+		get_tree().quit(0)
+	else:
+		print("%d failed: %s" % [failures.size(), ", ".join(failures)])
+		get_tree().quit(1)
+
+
+func _reset_jump(p: CharacterBody3D, planar: Vector3) -> void:
+	p.velocity = planar
+	p.did_long_jump = false
+	p._buffer = p.jump_buffer
+	p._coyote = p.coyote_time
+
+
+## Analytic horizontal reach for a jump leaving the ground at full speed.
+func _reach(p: CharacterBody3D, height_mult: float, boost: float) -> float:
+	var vy: float = p.jump_velocity * height_mult
+	var rise: float = vy / p.gravity_rise
+	var apex: float = (vy * vy) / (2.0 * p.gravity_rise)
+	var fall: float = sqrt(2.0 * apex / p.gravity_fall)
+	return p.max_speed * boost * (rise + fall)
