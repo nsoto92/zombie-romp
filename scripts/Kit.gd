@@ -28,6 +28,26 @@ const GRID := 1.0
 ## Height of one full block, the unit the whole kit is designed around.
 const BLOCK := 1.0
 
+## Horizontal overscale applied to every tile.
+##
+## Blocks are 1.082 across on a 1.0 grid, so neighbours overlap by only 0.041 a
+## side. The chamfer along a block's top edge is DEEPER than that, so the
+## bevels never close: every join keeps a groove, and wherever four blocks meet
+## at a corner there is a V-shaped notch with the dirt texture visible through
+## it. Across a whole floor that reads as holes at regular intervals.
+##
+## Widening each tile buries its chamfer in its neighbour. Measured rather than
+## guessed: at 1.04 the corner notch is still clearly there, at 1.08 it is
+## gone. Applied in X and Z ONLY, never Y, so surface heights stay exactly
+## where the collision boxes say they are.
+const SNUG := 1.08
+
+
+## The basis for a floor or platform tile.
+static func tile_basis(quarter_turns := 0) -> Basis:
+	return Basis().rotated(Vector3.UP, quarter_turns * PI * 0.5) \
+		.scaled(Vector3(SNUG, 1.0, SNUG))
+
 enum Body {
 	NONE,	  ## decoration: flowers, signs, anything you walk through
 	BOX,	  ## cubes and slabs, by far the most common

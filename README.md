@@ -244,6 +244,29 @@ Still open:
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
 The second half of that is done. The first half needs a rig.
 
+### How losing a heart tells you so
+
+Losing a heart used to change a text label from three hearts to two, and nothing else.
+If he was looking at his character rather than at the corner of the screen, which he is, the only evidence was that a number had quietly changed.
+
+Four things now happen at once, because any one of them alone can be missed: the shake if he is mid-jump, the vignette if he blinks, the knockback if he was already moving.
+
+- The world **freezes** for a moment, which is what makes a hit feel like it connected with something solid.
+- The camera **shakes**, with amplitude on trauma squared, so a light knock is a nudge and a real hit is violent, and two hits in quick succession add up rather than restarting one animation.
+- A red **vignette** surges at the edges of the screen. A vignette rather than a flat wash: a full-screen red was certainly unmissable, and it also hid the zombie that had just hit him at exactly the moment he most needs to see where it is.
+- He is **knocked away from the blow**, so the cause is spatial rather than numerical.
+
+He then **blinks** for as long as he cannot be hurt. That is driven by `GameState.is_invulnerable()` rather than a timer of its own, so it can never disagree with whether he is actually safe.
+
+The last heart pulses the vignette slowly, so danger is ambient rather than only announced at the moment of a hit.
+
+### How a zombie tells you it is about to swing
+
+The state machine has always had a wind-up, but it lived entirely in the animation: if he was not already watching that particular zombie, nothing told him a swing was coming.
+
+A zombie now washes **hazard red** as it commits, brightening as the strike approaches, so the tell carries its own timing rather than merely announcing itself.
+Red because that is the one colour in this game that means you are about to be hurt.
+
 ### The kit, and why the level is generated
 
 The Kenney kit ships GLB, which Godot imports natively, so there is no Blender step here at all.
@@ -369,12 +392,12 @@ Platformer Kit 4.1 is in `assets/models/kit/`, with its licence beside it.
 
 ## Phase 4 - Combat that reads
 
-- [ ] Telegraph the zombie's attack with a wind-up he can see coming
-- [ ] Hit feedback: a flash, a sound, a small screen shake, a pause on impact
+- [x] Telegraph the zombie's attack with a wind-up he can see coming
+- [ ] Hit feedback: a flash, a sound, a small screen shake, a pause on impact - **all but the sound**, there is no audio pipeline yet
 - [ ] Make the player's swing visible rather than an invisible hitbox
 - [ ] A second zombie type, slower or faster, so encounters vary
 - [ ] A spawner so areas can be populated without hand-placing every enemy
-- [ ] Make losing a heart unmistakable, and the respawn gentle
+- [x] Make losing a heart unmistakable (the gentler respawn is still to do)
 
 **Done when:** he understands why he lost a heart every single time he loses one.
 
