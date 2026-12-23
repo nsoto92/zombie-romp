@@ -17,6 +17,18 @@ Getting Format or Skin wrong is the one mistake that costs a re-download.
 | Frames per Second | **30** | 60 doubles the file size with no visible benefit at this scale. |
 | Keyframe Reduction | **none** | Reduction introduces foot sliding, which is very visible on a walk cycle. |
 
+### The rig file needs an animation applied
+
+Downloading a character straight from the Characters tab produces **FBX version 6100**, a 2006-era format that Blender refuses outright.
+Animation downloads produce 7700, which is fine.
+
+So do not download the bare character.
+Open the character, apply **any** animation to it, and download that **With Skin**.
+The result is a 7700 file carrying the mesh and skeleton, which is what the rig slot wants.
+
+Godot itself reads 6100 happily, so it is tempting to route the rig through Godot instead.
+That was tried and rejected: the round trip renamed every bone from `mixamorig:Hips` to `mixamorig_Hips` and silently dropped a bone, 83 to 82, which would have left the animation curves pointing at bones that no longer existed.
+
 ## Player
 
 Pick any humanoid character you both like, then download it **once with skin** as the rig, and each animation **without skin**.
@@ -33,9 +45,10 @@ Save into `assets/models/player/`:
 | `fall.fbx` | "Falling Idle" | Loops while airborne. |
 | `attack.fbx` | "Swiping", "Punching" or a hammer swing | Keep it cartoonish, not a weapon kill. |
 
-**In-place matters.** Mixamo has an "In Place" checkbox on locomotion clips.
-Leave it **checked** for `walk` and `run`.
-Movement comes from the physics code, so a clip that travels forward on its own will slide against it.
+**The "In Place" checkbox no longer matters.** It used to.
+Movement comes from the physics code, so a clip that travels on its own slides against it, and the first batch of downloads had root motion on five clips.
+Rather than ask for a re-download, the converter now strips world-horizontal travel from the root bone itself and keeps the vertical rise, so a jump still leaves the ground.
+Check or leave the box as you like.
 
 ## Zombie
 

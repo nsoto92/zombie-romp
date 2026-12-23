@@ -110,11 +110,28 @@ These cost real time to find. Do not rediscover them.
   The action is a separate datablock, so an animation-only FBX leaves its action behind after the armature is removed, and the rig FBX brings its own.
   With `export_animation_mode="ACTIONS"` the glTF exporter emits every action that still has a user, which leaked clips named `Armature_001|Armature|tpose` into Godot alongside the real ones and would have made AnimationTree references ambiguous.
   `tools/mixamo_to_gltf.py` purges every action that is not a named clip, and `tests/PipelineCheck.gd` asserts the clip list matches *exactly* rather than merely containing what it wants.
+- **Mixamo's bare character download is FBX 6100, which Blender refuses.**
+  Animation downloads are 7700. The fix is to apply any animation to the character and download that With Skin.
+  Routing the rig through Godot instead was tried and rejected: Godot reads 6100 fine, but the glb round trip renamed `mixamorig:Hips` to `mixamorig_Hips` and dropped a bone, 83 to 82, which would have orphaned every animation curve.
+- **Blender 4.4+ moved fcurves out of Action.**
+  `action.fcurves` raises `AttributeError` on 5.x; they now live at `action.layers[].strips[].channelbag(slot).fcurves`.
+  `fcurves_of()` in the converter handles both.
+- **Never pipe Blender straight into grep for your own log prefix.**
+  Blender exits 0 even when a script raises, so a grep for `[mixamo]` hides tracebacks completely.
+  This swallowed an `AttributeError` and then a use-after-free, both of which looked like "the step just did nothing".
+  `tools/check_pipeline.sh` now captures to a log and greps it for `Traceback` before continuing.
+- **A Blender Python handle outlives the datablock it points at.**
+  Reading `obj.scale` after `bpy.data.objects.remove(obj)` raises `ReferenceError: StructRNA of type Object has been removed`. Capture what you need before deleting.
+- **Root motion is stripped by MEASURED world direction, not by axis index or curve magnitude.**
+  Bone location curves are in bone-local space, which lines up with no world axis and differs per rig.
+  Picking the vertical axis by index, and then from the bone rest matrix, both got it backwards and flattened the bob while leaving the travel.
+  Switching to "strip any axis whose span exceeds 30cm" fixed walk and run but erased the jump's 0.42m rise.
+  What works is nudging each axis and measuring where the bone lands in the world.
+  **Godot's bone position tracks are NOT a valid place to check this**: they are in parent-bone space with the rest transform factored out, and reading them is what misled two of those attempts.
+  Verify in Blender world space, as `tools/check_root_motion.py` does.
 - **Mixamo needs no bone-map retargeting.**
   Retargeting moves animation between different skeletons; every Mixamo character shares `mixamorig:` bone names, so actions transfer by direct assignment.
   The roadmap originally budgeted this as the hardest step in the pipeline. It only returns if a Mixamo animation is put on a non-Mixamo rig.
-- **Mixamo locomotion clips need "In Place" checked.**
-  Movement comes from the physics code. A clip that travels on its own slides against it.
 - **Do not build an AnimationTree before the clips exist.**
   One configured against missing animations errors on load and has to be rebuilt anyway.
   `scripts/CharacterAnim.gd` holds the state contract as a pure static function instead, so it is testable with no scene and the tree can be driven from it later without touching the selection rule.
@@ -249,8 +266,9 @@ The mechanics are built. What remains is tuning, and all of it is blocked on one
 
 - **Download rigged characters from Mixamo by hand.** It requires an Adobe sign-in, so an agent cannot fetch them.
   The exact list, settings and file names are in `assets/models/README.md`. The user chose this route over browser automation on 2026-12-22.
-- Run `tools/mixamo_to_gltf.py` over them once the files land. One command per character.
-  Watch the scale line it logs: a real Mixamo FBX should report roughly 170 units and get scaled by 0.01. That branch is still unverified against real input.
+- **Blocked: both rig files need re-downloading.** `player_rig.fbx` and `zombie_rig.fbx` are FBX 6100. Apply any animation to the character and download that With Skin to get 7700.
+  The ten animation clips already in `assets/models/*/src/` are fine and need nothing.
+- Once the rigs land, run `tools/mixamo_to_gltf.py` per character, then confirm the character's world height looks right. Scale has only been verified on skeletons so far, never on a skinned mesh.
 - Build the `AnimationTree` state machine and drive it from `CharacterAnim.State`. The selection logic is already written and tested.
 - Replace the capsule meshes, and replace the placeholder scale-based wind-up tell with a real animation. Keep the timing.
 

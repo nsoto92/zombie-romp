@@ -31,15 +31,33 @@ bpy.ops.object.parent_set(type="ARMATURE_AUTO")
 body.select_set(False)
 arm.select_set(False)
 
-def make_action(name, amount):
+def make_action(name, amount, travel=0.0, rise=0.0):
+    """travel moves the root bone horizontally; rise moves it up.
+
+    Both are needed by the pipeline check: stripping must remove travel and
+    must NOT remove rise, and a fixture with neither cannot tell the two apart.
+    """
     arm.animation_data_create()
     action = bpy.data.actions.new(name)
     arm.animation_data.action = action
+    # Clear the pose first. Without this the FBX export bakes whatever offset
+    # the previous clip left behind, so a clip declared travel-free is not.
+    for pb in arm.pose.bones:
+        pb.location = (0.0, 0.0, 0.0)
+        pb.rotation_mode = "XYZ"
+        pb.rotation_euler = (0.0, 0.0, 0.0)
     pb = arm.pose.bones["mixamorig:Spine"]
     for frame, rot in ((1, 0.0), (15, amount), (30, 0.0)):
         pb.rotation_mode = "XYZ"
         pb.rotation_euler = (rot, 0, 0)
         pb.keyframe_insert("rotation_euler", frame=frame)
+    if travel or rise:
+        root = arm.pose.bones["mixamorig:Hips"]
+        for frame, factor in ((1, 0.0), (30, 1.0)):
+            # This bone points along +Z, so Blender puts its local Y along the
+            # bone: local Y is up, local X and Z are horizontal.
+            root.location = (travel * factor, rise * factor, 0.0)
+            root.keyframe_insert("location", frame=frame)
     return action
 
 bpy.context.view_layer.objects.active = arm
@@ -51,8 +69,12 @@ bpy.ops.export_scene.fbx(filepath=os.path.join(out_dir, "rig.fbx"),
                          use_selection=True, add_leaf_bones=False, bake_anim=True)
 
 # Animation-only files, mimicking "without skin" downloads.
-for clip, amount in (("clipA", math.radians(35)), ("clipB", math.radians(-25))):
-    make_action(clip, amount)
+# clipA travels sideways and rises; clipB only rotates. The check asserts the
+# travel is gone from clipA while its rise survives.
+for clip, amount, travel, rise in (
+        ("clipA", math.radians(35), 1.2, 0.4),
+        ("clipB", math.radians(-25), 0.0, 0.0)):
+    make_action(clip, amount, travel, rise)
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True)
     bpy.context.view_layer.objects.active = arm
