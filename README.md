@@ -34,7 +34,7 @@ If a change breaks one of these, the change is wrong, not the rule.
 
 ## Toolchain
 
-Verified working as of 2026-12-21:
+Verified working as of 2026-12-23:
 
 | Tool | Version | Notes |
 | --- | --- | --- |
@@ -67,10 +67,12 @@ godot --path .
 godot -e --path .
 
 # Headless checks (each exits non-zero on failure)
-godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 11 assertions
-godot --headless --path . res://tests/MovementCheck.tscn   # movement, geometry, anim states, 31 assertions
-godot --headless --path . res://tests/CombatCheck.tscn     # zombie attack cycle, 10 assertions
-./tools/check_pipeline.sh                                  # asset pipeline, 8 assertions, needs Blender
+godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 14 assertions
+godot --headless --path . res://tests/MovementCheck.tscn   # movement, geometry, anim states, 62 assertions
+godot --headless --path . res://tests/CombatCheck.tscn     # zombie attack cycle, 19 assertions
+godot --headless --path . res://tests/WorldCheck.tscn      # level geometry, lighting, collision, 29 assertions
+godot --headless --path . res://tests/FeelCheck.tscn       # damage feedback and telegraphs, 25 assertions
+./tools/check_pipeline.sh                                  # asset pipeline, 11 assertions, needs Blender
 
 # What can Godot actually see of an attached controller? Must be WINDOWED.
 godot --path . res://tests/PadProbe.tscn
@@ -104,16 +106,32 @@ Plug an Xbox controller into the Mac over USB before tuning any movement value.
 ## Layout
 
 ```
-autoload/GameState.gd     Hearts, checkpoints, respawn. Autoloaded as GameState.
-scripts/PlayerInput.gd    Per-player input, bound to one device id.
-scripts/Checkpoint.gd     Area3D that records a respawn point.
-scenes/player/            Player.tscn - CharacterBody3D + SpringArm3D camera
-scenes/enemies/           Zombie.tscn - CharacterBody3D + NavigationAgent3D
-scenes/levels/            TestLevel.tscn - throwaway proving ground
-scenes/ui/                HUD.tscn - hearts readout
-scenes/ui/TuningHUD.tscn   Dev overlay for controller tuning, debug builds only
-tests/                    Headless end-to-end checks
-assets/                   CC0 art and audio, tracked by git-lfs
+autoload/GameState.gd       Hearts, i-frames, checkpoints, respawn. Autoloaded as GameState.
+
+scripts/PlayerInput.gd      Per-player input, bound to one device id. The ONLY place
+                            that reads the Input singleton.
+scripts/CharacterAnim.gd    Pure rule picking an animation state from speed and floor
+                            state. No nodes, so it is testable on its own.
+scripts/CharacterAnimator.gd  Builds the AnimationTree in code and drives it.
+scripts/Impact.gd           Camera shake and hit-stop: the feel of a blow landing.
+scripts/LandingShadow.gd    Projected marker showing where a jump will land.
+scripts/Daylight.gd         Sky, sun, fog and tone mapping as one coherent setup.
+scripts/Palette.gd          The colours that MEAN something: goal, hazard.
+scripts/Beacon.gd           The ring and beam that mark a checkpoint from a distance.
+scripts/Kit.gd              Kenney kit loading, tiling, and collision.
+scripts/Checkpoint.gd       Area3D that records a respawn point.
+
+scenes/player/              Player.tscn - CharacterBody3D + SpringArm3D camera
+scenes/enemies/             Zombie.tscn - CharacterBody3D + NavigationAgent3D
+scenes/levels/              TestLevel.tscn - proving ground, generated in code
+scenes/ui/Hearts.gd         Hearts readout
+scenes/ui/DamageVeil.gd     Red vignette when a heart is lost
+scenes/ui/TuningHUD.gd      Dev overlay for controller tuning, debug builds only
+
+tools/                      Mixamo FBX to glTF pipeline, plus its own checks
+tests/                      Headless end-to-end checks, run as scenes
+assets/models/kit/          Kenney Platformer Kit 4.1, 153 pieces, CC0
+assets/                     CC0 art and audio, tracked by git-lfs (168 files)
 ```
 
 ---
@@ -128,7 +146,8 @@ The single biggest risk to this project is piling on content before the movement
 
 ## Phase 0 - Toolchain and vertical slice
 
-**Status: everything built and verified on macOS. Awaiting confirmation on the Windows PC.**
+**Status: everything built and verified on macOS.
+Awaiting confirmation on the Windows PC.**
 
 Prove every tool in the chain works before investing in anything.
 
@@ -139,7 +158,7 @@ Prove every tool in the chain works before investing in anything.
 - [x] Zombie that paths with `NavigationAgent3D` and poofs when bonked
 - [x] `GameState` autoload: hearts, i-frames, checkpoint respawn
 - [x] Input map binding keyboard and gamepad for every action
-- [x] Headless end-to-end check, 9 assertions
+- [x] Headless end-to-end check, now 14 assertions
 - [x] `.blend` import verified end to end
 - [x] Windows export templates installed
 - [x] `.exe` built as a single self-contained file
@@ -186,7 +205,8 @@ A PowerA "Xbox Series X Wired Controller" tested on this machine reported zero j
 What does work on macOS is a genuine **Xbox Wireless Controller paired over Bluetooth** (Series X|S, or the 2016-or-later Model 1708), which Apple supports natively.
 Wired-only pads have no radio and cannot be paired at all.
 
-Third-party macOS XInput drivers exist but are kernel extensions, largely unmaintained, and heavily restricted on Apple Silicon. Not worth the risk.
+Third-party macOS XInput drivers exist but are kernel extensions, largely unmaintained, and heavily restricted on Apple Silicon.
+Not worth the risk.
 
 None of this affects shipping: the Windows PC has native XInput, so a wired pad is fine there. It only blocks tuning on the Mac.
 
@@ -491,4 +511,57 @@ Scope boundaries, recorded so they do not get relitigated.
 
 ## Current state
 
-See `AGENTS.md` for what is accomplished versus pending, kept up to date as work lands.
+As of **2026-12-23**.
+`AGENTS.md` carries the running detail and the hard-won gotchas; this is the summary.
+
+### What you can actually play right now
+
+`godot --path .` opens a generated outdoor level and gives you a rigged character you steer in third person with a camera-relative stick or WASD.
+He walks, runs, jumps with coyote time and a buffered input, long-jumps out of a run, and his legs move at the speed he is really travelling.
+A marker on the ground shows where he will land before he lands.
+
+Three zombies path to him around the terrain and the trees, stop, visibly wind up in hazard red, and strike.
+Getting hit freezes the world for a beat, shakes the camera, surges a red vignette at the screen edges, and throws him away from the blow; he then blinks for exactly as long as he cannot be hurt.
+Swinging back bonks the single nearest zombie, which flashes, reels, and bursts into particles.
+Three hearts, a checkpoint marked by a gold beacon, and no way to lose progress.
+
+Renders on Metal 3.2 at a clean frame with **zero errors and zero warnings**.
+
+### Phase status
+
+| Phase | State |
+| --- | --- |
+| 0 - Toolchain and vertical slice | Done except running the `.exe` on the PC |
+| 1 - Movement feel | Built and tunable; **blocked** on a controller macOS will expose |
+| 2 - Character and animation | Done; nobody has watched the full set move yet |
+| 3 - A world that reads | Done |
+| 4 - Combat that reads | In progress - damage feedback and telegraphs landed, no audio yet |
+| 5 and later | Not started |
+
+### What is blocked, and on what
+
+- **A controller macOS will actually expose.** Wired Xbox pads speak XInput, which macOS has no driver for, so Godot cannot see the PowerA pad that is plugged in. Every movement tuning value in `Player.gd` and the `0.2` deadzone is still an **unvalidated guess**. This blocks the whole of Phase 1.
+- **Running the Windows build.** `ZombieRomp.exe` is built and is a valid self-contained `PE32+` binary, but the `d3d12` path has never executed anywhere.
+- **Audio.** There is no audio pipeline at all, so the sound half of hit feedback and all of Phase 6 are untouched.
+
+### Honest limits
+
+- The game has never been in front of the six-year-old it is for. Every judgement about difficulty, camera and readability is currently a guess by an adult.
+- Animation and movement are verified headlessly and by measurement, not by watching.
+- `TestLevel` is a proving ground, not a designed level. It exists to exercise systems, and Phase 7 retires it.
+
+### Tests
+
+160 assertions, all passing, no known flakes.
+
+| Suite | Assertions | Covers |
+| --- | --- | --- |
+| `MovementCheck` | 62 | Movement, geometry, camera, animation states |
+| `WorldCheck` | 29 | Level geometry, lighting, collision, beacons |
+| `FeelCheck` | 25 | Damage feedback, telegraphs, hit-stop |
+| `CombatCheck` | 19 | Zombie attack cycle and pathing |
+| `SliceCheck` | 14 | End-to-end slice regression |
+| `check_pipeline.sh` | 11 | Mixamo asset pipeline, needs Blender |
+
+They run as **scenes**, never with `--script`, because a `--script` main loop has no autoloads and `GameState` is one.
+A GDScript runtime error aborts the test function, so a broken suite shows up as **no summary line printed**, not as a reported failure. Check for the summary, not just for the absence of `FAIL`.
