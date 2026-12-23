@@ -8,6 +8,8 @@ extends Node3D
 @onready var region: NavigationRegion3D = $NavigationRegion3D
 @onready var player: CharacterBody3D = $Player
 @onready var zombies: Node3D = $Zombies
+@onready var sun: DirectionalLight3D = $DirectionalLight3D
+@onready var world_env: WorldEnvironment = $WorldEnvironment
 
 const ZOMBIE := preload("res://scenes/enemies/Zombie.tscn")
 
@@ -16,10 +18,32 @@ var _spawns: Array[Transform3D] = []
 
 
 func _ready() -> void:
+	# Shared lighting, applied in code so every level gets the same readable
+	# world without each one carrying its own copy of the settings.
+	world_env.environment = Daylight.environment()
+	Daylight.apply_sun(sun)
+
+	_paint()
+
 	# Bake on the main thread so the first zombie path is already valid.
 	region.bake_navigation_mesh(false)
 	for z in zombies.get_children():
 		_spawns.append((z as Node3D).transform)
+
+
+## Applies the shared colour language. Everything here was the same untextured
+## grey, so no amount of lighting could separate a ledge from the floor.
+func _paint() -> void:
+	var floor_mat := Palette.ground()
+	var climb_mat := Palette.platform()
+	var g: MeshInstance3D = region.get_node_or_null(^"Ground/MeshInstance3D")
+	if g != null:
+		g.material_override = floor_mat
+	for n in ["StepLow", "StepMid", "StepHigh", "GapPadNear", "GapPadFar"]:
+		var m: MeshInstance3D = region.get_node_or_null(
+			NodePath("%s/MeshInstance3D" % n))
+		if m != null:
+			m.material_override = climb_mat
 
 
 ## Clears whatever zombies remain and puts the original set back.

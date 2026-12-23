@@ -97,6 +97,11 @@ var anim_state: CharacterAnim.State = CharacterAnim.State.IDLE
 var fall_blend := 0.0
 var _falling_for := 0.0
 var animator := CharacterAnimator.new()
+var landing := LandingShadow.new()
+
+## Metres between the character's feet and the ground below, -1.0 over a drop
+## with no floor in range. Public so the overlay can show it.
+var height_above_ground := 0.0
 
 ## glTF carries no loop flag, so Godot imports every clip as one-shot and these
 ## have to be marked by hand or the character freezes at the end of a step.
@@ -115,6 +120,7 @@ func _ready() -> void:
 	GameState.player_died.connect(_on_died)
 	GameState.player_respawned.connect(_on_respawned)
 	_setup_animation()
+	add_child(landing.build())
 
 
 func _physics_process(delta: float) -> void:
@@ -125,6 +131,9 @@ func _physics_process(delta: float) -> void:
 	_update_movement(delta)
 	move_and_slide()
 	_update_anim_state()
+	# After the move, so the marker is never a frame behind the character.
+	height_above_ground = landing.follow(
+		get_world_3d(), global_position, get_rid())
 
 
 func planar_speed() -> float:

@@ -226,6 +226,18 @@ Last updated: 2026-12-22
 
 ## Accomplished
 
+- **2026-12-23 - Phase 3 readability: the world now reads.**
+  `LandingShadow` projects a marker straight down onto whatever is below, because the directional shadow falls to one side and the character covers it at the apex.
+  `Daylight` holds the shared lighting in code: sky-sourced ambient so shadowed faces are not black, SSAO so things sit on the floor rather than hover, distance fog, and a sun off to one side so tops and faces separate.
+  `Palette` fixes the colour language (gold means go, red means hurt, climbable is always lighter than the floor) and `Beacon` gives the checkpoint a visible ring and beam.
+  New suite `tests/WorldCheck.tscn`, 21 assertions, which asserts the RELATIONSHIPS rather than specific colours so themed areas can re-tint.
+  **The Kenney kit must be downloaded by hand**: their pages carry `robots: noai` and `tdm-reservation: 1`, and the download endpoint refuses scripted requests. CC0 to use, but not to fetch automatically.
+
+- **Verify lighting work by looking at it, not only by assertion.**
+  Render a few angles to PNG with a throwaway scene and read the images back.
+  Three real defects were invisible to the test suite and obvious in a screenshot: a mud-brown horizon band at eye level, a beacon beam that read as a grey slab instead of light, and the landing marker being far too faint at height.
+  A Decal whose projection box rests its lower face exactly on the ground does not draw at all; it has to straddle the surface.
+
 - **2026-12-23 - Zombies now visibly react to being hit.**
   A connecting swing read as nothing happening, for two reasons. The hit resolved on the button press at frame 0, so the zombie burst before the arm moved; it now lands at `attack_contact` (0.45 of the swing). And `bonk()` hid the mesh instantly, so there was no flinch at all; a struck zombie now reels for `hit_reaction_time` (0.28s) with knockback, a white `material_overlay` wash, and its `stagger` clip, which had been converted but unused since the art landed.
   `CharacterAnimator` gained a HIT branch that reads over everything, including a swing in progress.
