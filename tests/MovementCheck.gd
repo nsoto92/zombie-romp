@@ -204,6 +204,45 @@ func _run() -> void:
 		"state=%s" % CharacterAnim.state_name(p.anim_state))
 	p.set_physics_process(false)
 
+	# ---- the fall pose must not snap in at the apex ----
+	# Flipping on velocity.y crossing zero put the fall clip on exactly at the
+	# peak, which reads as giving up mid-jump instead of cresting.
+	p.global_position = Vector3(0, 8, 0)      # well clear of any floor
+	p.velocity = Vector3(0, -0.01, 0)         # a hair past the crest
+	p.move_and_slide()                        # refresh is_on_floor()
+	p._falling_for = 0.0
+	p._update_anim_state()
+	_check("airborne for this check", not p.is_on_floor())
+	_check("the fall pose does not engage at the apex",
+		p.anim_state == CharacterAnim.State.JUMP and p.fall_blend < 0.001,
+		"state=%s blend=%.3f" % [CharacterAnim.state_name(p.anim_state), p.fall_blend])
+
+	var step := p.get_physics_process_delta_time()
+	# Still holding the rise just before the delay elapses.
+	while p._falling_for < p.fall_anim_delay - step:
+		p.velocity.y = -1.0
+		p._update_anim_state()
+	_check("the rise pose is held through the whole delay",
+		p.anim_state == CharacterAnim.State.JUMP and p.fall_blend < 0.001,
+		"after %.3fs state=%s blend=%.3f"
+			% [p._falling_for, CharacterAnim.state_name(p.anim_state), p.fall_blend])
+
+	# And it does commit to the fall once delay plus blend have passed.
+	while p._falling_for < p.fall_anim_delay + p.fall_anim_blend + step:
+		p.velocity.y = -1.0
+		p._update_anim_state()
+	_check("the fall pose fully engages after delay plus blend",
+		p.anim_state == CharacterAnim.State.FALL and p.fall_blend > 0.999,
+		"after %.3fs state=%s blend=%.3f"
+			% [p._falling_for, CharacterAnim.state_name(p.anim_state), p.fall_blend])
+
+	# Landing resets it, or the next jump would start already falling.
+	p.velocity.y = 5.0
+	p._update_anim_state()
+	_check("rising again clears the fall blend",
+		p.fall_blend < 0.001 and p.anim_state == CharacterAnim.State.JUMP,
+		"blend=%.3f" % p.fall_blend)
+
 	# ---- animation wiring ----
 	# The art is real now, so these assert the graph actually got built rather
 	# than that the scene merely loads.

@@ -240,6 +240,13 @@ Still open:
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
 The second half of that is done. The first half needs a rig.
 
+### Why the fall animation waits
+
+Switching the airborne pose on `velocity.y` crossing zero puts the fall clip on at exactly the apex, which reads as the character giving up mid-jump rather than cresting it.
+
+The rise is held for `fall_anim_delay`, then crossfaded into the fall over `fall_anim_blend`.
+Both are in seconds and exported, so they can be dialled against what the jump actually looks like, and the F3 overlay shows the live blend.
+
 ### Which way a model faces is measured, not assumed
 
 These Mixamo characters face **+Z**, not the `-Z` a Godot node conventionally points along.

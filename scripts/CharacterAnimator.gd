@@ -135,7 +135,8 @@ func build(anim_player: AnimationPlayer, ground_clips: PackedStringArray,
 
 
 ## Called every physics frame with the character's real movement.
-func update(speed: float, on_floor: bool, vertical: float, attacking: bool) -> void:
+func update(speed: float, on_floor: bool, vertical: float, attacking: bool,
+		air_blend := -1.0) -> void:
 	if tree == null:
 		return
 	var want := GROUND
@@ -143,7 +144,11 @@ func update(speed: float, on_floor: bool, vertical: float, attacking: bool) -> v
 		want = ATTACK
 	elif not on_floor and _has_air:
 		want = AIR
-		tree.set("parameters/%s/blend_position" % AIR, 0.0 if vertical > 0.0 else 1.0)
+		# A caller that tracks how long it has been falling passes the blend
+		# directly, so the rise can be held past the apex and crossfaded rather
+		# than snapped. Without one, fall back to the hard flip at velocity.y 0.
+		var mix: float = air_blend if air_blend >= 0.0 else (0.0 if vertical > 0.0 else 1.0)
+		tree.set("parameters/%s/blend_position" % AIR, clampf(mix, 0.0, 1.0))
 	if want == GROUND:
 		tree.set("parameters/%s/blend_position" % GROUND, speed)
 	if want != current:

@@ -140,6 +140,10 @@ These cost real time to find. Do not rediscover them.
   At yaw t the camera sits at `(sin t, 0, cos t)` from the pivot and the model's forward is `(sin t, 0, cos t)`, both measured.
   `_begin_recenter` used to set them equal, which was only ever correct because the facing was itself half a turn out; the two errors cancelled, so the camera landed right while the character ran backwards. **Fixing either alone breaks the other.**
   The recenter test used to assert only that the camera converged on its own target, which is true under any convention. It now asserts the camera really ends up behind.
+- **An airborne pose must not flip on `velocity.y` crossing zero.**
+  Zero is exactly the apex, so the fall clip snapped on at the peak and read as giving up mid-jump.
+  The player holds the rise for `fall_anim_delay` then crossfades over `fall_anim_blend`, both in seconds so they can be dialled against what the jump looks like.
+  The policy lives on the character, not in `CharacterAnim.select`, which stays a pure rule and just takes a `hold_jump` flag.
 - **An animation state must last as long as the clip it plays.**
   The player's attack held for 0.22s against a 1.07s clip and was never time-scaled, so the swing cut back to running partway through the wind-up and the hit was never visible.
   The zombie looked correct only because its clip was scaled to its commit cycle from the start. Clips are now scaled to their window on both, and `attack_cooldown` was raised to 0.55 to match the real clip rather than compress it 2.7x.

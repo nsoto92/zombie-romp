@@ -31,16 +31,21 @@ const RUN_FRACTION := 0.75
 
 ## speed_fraction is planar speed divided by max_speed.
 ## vertical is velocity.y, used only to tell a rise from a fall.
+## hold_jump keeps the rise pose past the apex. Switching the moment
+## velocity.y crosses zero snaps to the fall pose exactly at the peak, which
+## reads as the character giving up mid-jump. The character owns that policy,
+## since only it knows how long it has been falling; this stays a pure rule.
 static func select(
 		speed_fraction: float,
 		on_floor: bool,
 		vertical: float,
-		attacking: bool) -> State:
+		attacking: bool,
+		hold_jump := false) -> State:
 	# Attack reads over everything else: when he swings, he must see a swing.
 	if attacking:
 		return State.ATTACK
 	if not on_floor:
-		return State.JUMP if vertical > 0.0 else State.FALL
+		return State.JUMP if (vertical > 0.0 or hold_jump) else State.FALL
 	if speed_fraction >= RUN_FRACTION:
 		return State.RUN
 	if speed_fraction >= WALK_FRACTION:

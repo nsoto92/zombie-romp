@@ -24,6 +24,14 @@ extends CharacterBody3D
 @export var gravity_rise := 22.0
 @export var gravity_fall := 32.0
 @export var jump_cut := 0.45
+
+## Seconds of hang before the fall pose starts, then how long it takes to
+## blend fully into it. Flipping at velocity.y 0 snaps to the fall pose
+## exactly at the apex, which reads as giving up mid-jump rather than
+## cresting. Both are in seconds, so they can be dialled against what the
+## jump actually looks like.
+@export var fall_anim_delay := 0.12
+@export var fall_anim_blend := 0.18
 @export var coyote_time := 0.15
 @export var jump_buffer := 0.18
 
@@ -77,6 +85,10 @@ var input := PlayerInput.new(-1)
 var did_long_jump := false
 var camera_recentering := false
 var anim_state: CharacterAnim.State = CharacterAnim.State.IDLE
+## 0 while rising or held at the crest, 1 once fully falling. Read by the
+## overlay and the tests.
+var fall_blend := 0.0
+var _falling_for := 0.0
 var animator := CharacterAnimator.new()
 
 ## glTF carries no loop flag, so Godot imports every clip as one-shot and these
@@ -136,14 +148,24 @@ func _setup_animation() -> void:
 
 
 func _update_anim_state() -> void:
+	# Delta is taken from the engine rather than passed in, so the headless
+	# tests can call this with no arguments exactly as the game does.
+	var delta := get_physics_process_delta_time()
+	if is_on_floor() or velocity.y > 0.0:
+		_falling_for = 0.0
+	else:
+		_falling_for += delta
+	fall_blend = clampf(
+		(_falling_for - fall_anim_delay) / maxf(fall_anim_blend, 0.001), 0.0, 1.0)
 	anim_state = CharacterAnim.select(
 		planar_speed() / maxf(max_speed, 0.001),
 		is_on_floor(),
 		velocity.y,
-		_cooldown_timer > 0.0)
+		_cooldown_timer > 0.0,
+		_falling_for <= fall_anim_delay)
 	# Real metres per second, which is what the blend space is calibrated in.
 	animator.update(planar_speed(), is_on_floor(), velocity.y,
-		anim_state == CharacterAnim.State.ATTACK)
+		anim_state == CharacterAnim.State.ATTACK, fall_blend)
 
 
 
