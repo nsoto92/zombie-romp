@@ -70,6 +70,7 @@ godot -e --path .
 godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 11 assertions
 godot --headless --path . res://tests/MovementCheck.tscn   # movement, geometry, anim states, 31 assertions
 godot --headless --path . res://tests/CombatCheck.tscn     # zombie attack cycle, 10 assertions
+./tools/check_pipeline.sh                                  # asset pipeline, 8 assertions, needs Blender
 
 # What can Godot actually see of an attached controller? Must be WINDOWED.
 godot --path . res://tests/PadProbe.tscn
@@ -218,13 +219,18 @@ Built and covered by tests:
 - [x] Zombie attack cycle: chase, visible wind-up, strike, recover, replacing damage-on-contact
 - [x] Fixed the zombie's inverted facing, the same bug the player had
 
+Also built, ahead of the art landing:
+
+- [x] `tools/mixamo_to_gltf.py`, which merges a Mixamo rig plus its animation-only FBX files into one `.glb` whose AnimationPlayer holds every clip under a name we chose
+- [x] `tools/check_pipeline.sh`, which proves that path works end to end against a synthetic rig, with no Mixamo download and no login
+- [x] `assets/models/README.md`, the exact download list: which clips, which settings, what to name them
+
 Blocked on assets:
 
-- [ ] **Pull a rigged character and a zombie from Mixamo** with idle, walk, run, jump, fall, attack and stagger. Mixamo requires an Adobe sign-in, so this download has to be done by hand.
-- [ ] Import through Blender 5.3.1 and set up Godot 4 bone-map retargeting once
-- [ ] Document the bone map so every later character reuses it
+- [ ] **Download the rigs from Mixamo by hand.** It needs an Adobe sign-in. See `assets/models/README.md` for exactly what to get.
+- [ ] Run the converter over them, which is one command once the files are in place
 - [ ] Build the `AnimationTree` state machine, driven from `CharacterAnim.State`
-- [ ] Replace the player and zombie capsule meshes
+- [ ] Replace the player and zombie capsule meshes, and replace the placeholder wind-up tell with a real animation
 
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
 The second half of that is done. The first half needs a rig.
@@ -234,6 +240,15 @@ The second half of that is done. The first half needs a rig.
 An `AnimationTree` configured against clips that do not exist is dead weight that errors on load.
 So the state contract is defined first, as a pure function with no scene dependencies, and tested exhaustively.
 When a rig lands, the tree is driven from `CharacterAnim.State` and the selection logic does not change.
+
+### Bone-map retargeting turned out to be unnecessary
+
+An earlier version of this roadmap budgeted real time for Godot 4 bone-map retargeting, calling it the roughest step in the pipeline.
+It is not needed at all, as long as a character and its animations both come from Mixamo.
+
+Retargeting exists to move animation between *different* skeletons.
+Mixamo gives every character identical `mixamorig:` bone names, so an action transfers to another Mixamo rig by direct assignment and the step disappears.
+It would come back only if a Mixamo animation were put on a non-Mixamo character.
 
 ### Why the zombie telegraphs
 

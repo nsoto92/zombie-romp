@@ -106,6 +106,15 @@ These cost real time to find. Do not rediscover them.
 - **Navigation mesh must agree with the navigation map.**
   `cell_size` and `cell_height` are 0.25 to match the project default map, and `agent_height` is 1.75 so it lands on a whole number of voxels.
   Mismatches produce rasterization warnings.
+- **Deleting an imported Blender object does not delete its action.**
+  The action is a separate datablock, so an animation-only FBX leaves its action behind after the armature is removed, and the rig FBX brings its own.
+  With `export_animation_mode="ACTIONS"` the glTF exporter emits every action that still has a user, which leaked clips named `Armature_001|Armature|tpose` into Godot alongside the real ones and would have made AnimationTree references ambiguous.
+  `tools/mixamo_to_gltf.py` purges every action that is not a named clip, and `tests/PipelineCheck.gd` asserts the clip list matches *exactly* rather than merely containing what it wants.
+- **Mixamo needs no bone-map retargeting.**
+  Retargeting moves animation between different skeletons; every Mixamo character shares `mixamorig:` bone names, so actions transfer by direct assignment.
+  The roadmap originally budgeted this as the hardest step in the pipeline. It only returns if a Mixamo animation is put on a non-Mixamo rig.
+- **Mixamo locomotion clips need "In Place" checked.**
+  Movement comes from the physics code. A clip that travels on its own slides against it.
 - **Do not build an AnimationTree before the clips exist.**
   One configured against missing animations errors on load and has to be rebuilt anyway.
   `scripts/CharacterAnim.gd` holds the state contract as a pure static function instead, so it is testable with no scene and the tree can be driven from it later without touching the selection rule.
@@ -239,9 +248,9 @@ The mechanics are built. What remains is tuning, and all of it is blocked on one
 ### Phase 2, character and animation, behaviour done
 
 - **Download rigged characters from Mixamo by hand.** It requires an Adobe sign-in, so an agent cannot fetch them.
-  Needed: a player character and a zombie, with idle, walk, run, jump, fall, attack and stagger.
-- Import through Blender 5.3.1, set up Godot 4 bone-map retargeting once, and write the bone map down.
-  This remains the roughest step in the pipeline; budget real time for the first rig.
+  The exact list, settings and file names are in `assets/models/README.md`. The user chose this route over browser automation on 2026-12-22.
+- Run `tools/mixamo_to_gltf.py` over them once the files land. One command per character.
+  Watch the scale line it logs: a real Mixamo FBX should report roughly 170 units and get scaled by 0.01. That branch is still unverified against real input.
 - Build the `AnimationTree` state machine and drive it from `CharacterAnim.State`. The selection logic is already written and tested.
 - Replace the capsule meshes, and replace the placeholder scale-based wind-up tell with a real animation. Keep the timing.
 
