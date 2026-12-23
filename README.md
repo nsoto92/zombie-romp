@@ -18,6 +18,9 @@ If a change breaks one of these, the change is wrong, not the rule.
   Losing progress is the fastest way to end a play session in tears.
 - **No gore.**
   Bonked zombies burst into particles and vanish.
+- **Nothing hurts him without warning.**
+  Enemies stop, visibly telegraph, and only then strike.
+  A committed enemy cannot re-aim, so backing away always works: the escape must be reliable, not skilful.
 - **One swing defeats one zombie.**
   Hitting a whole cluster at once reads as a glitch rather than a hit, and removes any reason to position yourself.
   The nearest target to the hitbox centre is the one that takes it.
@@ -65,7 +68,9 @@ godot -e --path .
 
 # Headless checks (each exits non-zero on failure)
 godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 11 assertions
-godot --headless --path . res://tests/MovementCheck.tscn   # movement + level geometry, 22 assertions
+godot --headless --path . res://tests/MovementCheck.tscn   # movement, geometry, anim states, 31 assertions
+godot --headless --path . res://tests/CombatCheck.tscn     # zombie attack cycle, 10 assertions
+./tools/check_pipeline.sh                                  # asset pipeline, 8 assertions, needs Blender
 
 # What can Godot actually see of an attached controller? Must be WINDOWED.
 godot --path . res://tests/PadProbe.tscn
@@ -87,6 +92,11 @@ godot --headless --path . --export-release "Windows Desktop" export/windows/Zomb
 | Attack | J | X |
 | Recenter camera | R | LB |
 | Tuning overlay | F3 | Back |
+| Respawn zombies | F5 | RB |
+
+**Respawn zombies is debug builds only.** Three zombies, each defeated for good, meant restarting the game to try the combat again.
+It restores the level's original spawns and touches nothing else, so hearts and the checkpoint are left alone.
+The exported Windows build will not respond to it, so a stray shoulder button cannot summon zombies mid-game.
 
 Keyboard cannot produce partial stick deflection, so **movement and camera feel cannot be judged from it**.
 Plug an Xbox controller into the Mac over USB before tuning any movement value.
@@ -206,13 +216,97 @@ Three cases in `tests/MovementCheck.tscn` assert the camera never moves on its o
 Grey capsules lose a six-year-old's attention fast.
 This is also the roughest part of the pipeline, so budget real time for the first rig.
 
-- [ ] Pull a rigged character and a zombie from Mixamo with idle, walk, run, jump, fall, attack and stagger
-- [ ] Import through Blender 5.3.1, set up Godot 4 bone-map retargeting once
-- [ ] Document the bone map so every later character reuses it
-- [ ] Drive animation from an `AnimationTree` state machine keyed off velocity and floor state
-- [ ] Replace the player and zombie capsule meshes
+**Status: behaviour done, art blocked on a manual download.**
+
+Built and covered by tests:
+
+- [x] Animation state selection in `scripts/CharacterAnim.gd`, keyed off speed, floor state and vertical velocity, with the run threshold tied to the long jump's so the visuals and the mechanic cannot disagree
+- [x] Zombie attack cycle: chase, visible wind-up, strike, recover, replacing damage-on-contact
+- [x] Fixed the zombie's inverted facing, the same bug the player had
+
+Done:
+
+- [x] Rigged player and zombie imported from Mixamo, converted, and driving real animation
+- [x] `AnimationTree` built in code and driven from movement, with a blend space calibrated in metres per second
+- [x] Capsule meshes replaced, scaled to match their collision capsules
+- [x] The zombie's placeholder scale-squash tell replaced by its actual attack clip, time-scaled to the commit cycle
+
+Also built, ahead of the art landing:
+
+- [x] `tools/mixamo_to_gltf.py`, which merges a Mixamo rig plus its animation-only FBX files into one `.glb` whose AnimationPlayer holds every clip under a name we chose
+- [x] `tools/check_pipeline.sh`, which proves that path works end to end against a synthetic rig, with no Mixamo download and no login
+- [x] `assets/models/README.md`, the exact download list: which clips, which settings, what to name them
+
+Still open:
+
+- [ ] Animation has only been verified headlessly and by measurement. Nobody has watched it move yet.
 
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
+The second half of that is done. The first half needs a rig.
+
+### How a hit tells you it landed
+
+Two things used to make a connecting swing read as nothing happening at all.
+
+The hit resolved on the **button press**, at frame 0 of the swing, so the zombie burst before the arm had begun to move.
+It now lands at `attack_contact`, part way through, as the arm comes through.
+
+And `bonk()` hid the mesh instantly, so there was no flinch and no push: the zombie simply ceased to exist.
+A struck zombie now reels for `hit_reaction_time` first, during which it is knocked away from the blow, washed briefly white, and plays its `stagger` clip, which until now was downloaded and unused.
+Then it bursts, as before.
+
+It leaves the enemy layer the moment it is struck, so a reeling zombie can neither be hit again nor land the strike it was winding up.
+The reel is kept short, because the burst is the reward and a six-year-old should not be made to wait for it.
+
+### Why the fall animation waits
+
+Switching the airborne pose on `velocity.y` crossing zero puts the fall clip on at exactly the apex, which reads as the character giving up mid-jump rather than cresting it.
+
+The rise is held for `fall_anim_delay`, then crossfaded into the fall over `fall_anim_blend`.
+Both are in seconds and exported, so they can be dialled against what the jump actually looks like, and the F3 overlay shows the live blend.
+
+### Which way a model faces is measured, not assumed
+
+These Mixamo characters face **+Z**, not the `-Z` a Godot node conventionally points along.
+Facing is derived from the skeleton: shoulder to shoulder gives the character's right, and `up x right` gives forward.
+
+This mattered because a symmetric placeholder capsule hid an inverted facing for two whole phases, and the test written to catch it asserted the node's `-Z` aligned with travel, which **is** the inverted behaviour.
+The test agreed with the bug.
+
+Camera yaw and facing yaw map the same way, so the camera sits behind the character at facing + PI.
+Setting them equal was correct only while the facing was itself inverted, and the two errors cancelled.
+
+### Why the AnimationTree is built in code
+
+It is constructed in `scripts/CharacterAnimator.gd`, not authored in the `.tscn`.
+A hand-written `AnimationNodeBlendTree` is a large block of opaque sub-resources and node wiring that cannot be reviewed or tested.
+Built in code it is ordinary logic with ordinary coverage, and `tests/MovementCheck.tscn` asserts the graph that actually got built.
+
+### Why locomotion is a blend space, not a playback multiplier
+
+Each ground clip is placed on a `BlendSpace1D` at its **own** natural speed, taken from the `.stride.json` the converter measures while stripping root motion.
+Driving that blend with real speed in metres per second makes the feet match the ground by construction: at walk's 1.30 m/s the walk clip plays at 1.0, at run's 4.62 m/s the run clip plays at 1.0, and in between the two crossfade.
+
+The obvious alternative, one clip plus a speed multiplier, was tried and rejected by arithmetic.
+The walk band runs from 0.15 to 0.75 of `max_speed`, which is 1.05 to 5.25 m/s against a clip authored at 1.30 m/s, so the top of that band needs 4x playback and the legs skate badly.
+
+### Bone-map retargeting turned out to be unnecessary
+
+An earlier version of this roadmap budgeted real time for Godot 4 bone-map retargeting, calling it the roughest step in the pipeline.
+It is not needed at all, as long as a character and its animations both come from Mixamo.
+
+Retargeting exists to move animation between *different* skeletons.
+Mixamo gives every character identical `mixamorig:` bone names, so an action transfers to another Mixamo rig by direct assignment and the step disappears.
+It would come back only if a Mixamo animation were put on a non-Mixamo character.
+
+### Why the zombie telegraphs
+
+The original zombie damaged the player on contact, with no warning at all.
+That failed the readability rule outright: he lost a heart with no idea why, and nothing he could have done differently.
+
+Now it stops at `attack_range`, coils for `windup_time`, then strikes out to `strike_reach`.
+Because `strike_reach` is deliberately longer than `attack_range`, standing still during the tell still costs a heart, so the tell has to be acted on.
+Once committed the zombie stops moving and cannot re-aim, which makes backing away reliable rather than a timing skill.
 
 ## Phase 3 - A world that reads
 

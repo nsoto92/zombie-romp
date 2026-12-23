@@ -1,0 +1,22 @@
+{
+  "attack": {
+    "seconds": 2.6667,
+    "speed_mps": 0.292,
+    "travel_m": 0.7786
+  },
+  "idle": {
+    "seconds": 4.0,
+    "speed_mps": 0.0273,
+    "travel_m": 0.1092
+  },
+  "stagger": {
+    "seconds": 2.1667,
+    "speed_mps": 0.2661,
+    "travel_m": 0.5766
+  },
+  "walk": {
+    "seconds": 1.5333,
+    "speed_mps": 0.4393,
+    "travel_m": 0.6736
+  }
+}

@@ -70,17 +70,28 @@ func _run() -> void:
 		normal_reach < gap and long_reach > gap,
 		"gap=%.1f normal=%.2f long=%.2f" % [gap, normal_reach, long_reach])
 
-	# ---- facing: Godot meshes face -Z ----
+	# ---- facing ----
+	# The model's forward is DERIVED from its skeleton, not assumed from the
+	# node's -Z. The previous version of this check asserted the node's -Z
+	# aligned with travel, which is the inverted behaviour, so it passed while
+	# the character visibly ran backwards. A symmetric capsule hid it, and the
+	# test agreed with the bug rather than with the game.
 	p.velocity = Vector3.ZERO
-	p.input.move = Vector2(0, -1)		   # stick pushed "up" = forward
+	p.input.move = Vector2(0, -1)           # stick pushed "up" = forward
 	p.mesh_root.rotation.y = 0.0
 	for i in 60:
 		p._update_movement(1.0 / 60.0)
-	var fwd: Vector3 = -p.mesh_root.global_basis.z
+	var model_fwd := ModelProbe.forward(p)
 	var travel: Vector3 = Vector3(p.velocity.x, 0, p.velocity.z).normalized()
-	_check("character mesh faces its direction of travel",
-		travel.length() > 0.1 and fwd.normalized().dot(travel) > 0.95,
-		"mesh_fwd=%v travel=%v dot=%.3f" % [fwd.normalized(), travel, fwd.normalized().dot(travel)])
+	_check("the model's own forward points along travel",
+		travel.length() > 0.1 and model_fwd.dot(travel) > 0.95,
+		"model_fwd=%v travel=%v dot=%.3f" % [model_fwd, travel, model_fwd.dot(travel)])
+
+	# And the node convention must agree with the skeleton, so code elsewhere
+	# can keep using basis.z without re-deriving it.
+	_check("the model faces the node's +Z, not its -Z",
+		model_fwd.dot(p.mesh_root.global_basis.z.normalized()) > 0.95,
+		"skeleton=%v node_+z=%v" % [model_fwd, p.mesh_root.global_basis.z.normalized()])
 
 	# ---- REGRESSION: the camera must never move on its own ----
 	# An earlier automatic assist followed the travel heading. Because movement
@@ -109,7 +120,7 @@ func _run() -> void:
 	p.input.move = Vector2.ZERO
 	p.velocity = Vector3.ZERO
 	p.mesh_root.rotation.y = 0.0
-	p.camera_pivot.rotation.y = PI
+	p.camera_pivot.rotation.y = 0.0     # half a turn from the facing+PI target
 	p.input.camera = Vector2.ZERO
 	p.input.recenter_just_pressed = true
 	p._update_camera(1.0 / 60.0)
@@ -117,10 +128,22 @@ func _run() -> void:
 	_check("recenter starts on the button press", p.camera_recentering)
 	for i in 180:
 		p._update_camera(1.0 / 60.0)
-	var off: float = absf(angle_difference(p.camera_pivot.rotation.y, p.mesh_root.rotation.y))
-	_check("recenter ends behind the character and stops",
+	var off: float = absf(angle_difference(
+		p.camera_pivot.rotation.y, p._recenter_target))
+	_check("recenter reaches its target and stops",
 		off < 0.001 and not p.camera_recentering,
 		"off=%.4f rad still_running=%s" % [off, p.camera_recentering])
+
+	# The real requirement, which converging on a target does not establish.
+	# Camera and facing yaws map identically, so behind is facing + PI; setting
+	# them equal puts the camera in front. That stayed hidden while the facing
+	# was itself half a turn out, because the two errors cancelled.
+	var cam: Camera3D = p.get_node(^"CameraPivot/SpringArm3D/Camera3D")
+	var to_cam: Vector3 = cam.global_position - p.global_position
+	to_cam.y = 0.0
+	_check("recenter leaves the camera behind the character",
+		to_cam.length() > 0.1 and to_cam.normalized().dot(ModelProbe.forward(p)) < -0.9,
+		"dot=%.3f" % to_cam.normalized().dot(ModelProbe.forward(p)))
 
 	# The target is captured once on the press. While strafing the character
 	# keeps turning, so a target re-read each frame would never be reached.
@@ -145,6 +168,164 @@ func _run() -> void:
 	p.input.camera = Vector2(1, 0)
 	p._update_camera(1.0 / 60.0)
 	_check("manual camera input cancels a recenter", not p.camera_recentering)
+
+	# ---- animation state selection ----
+	# Pure function, so these are exhaustive rather than sampled.
+	var S := CharacterAnim.State
+	var cases: Array = [
+		{"n": "standing still is idle", "f": 0.0, "fl": true, "v": 0.0, "a": false, "want": S.IDLE},
+		{"n": "a nudge of stick is walk", "f": 0.3, "fl": true, "v": 0.0, "a": false, "want": S.WALK},
+		{"n": "full stick is run", "f": 1.0, "fl": true, "v": 0.0, "a": false, "want": S.RUN},
+		{"n": "rising off the floor is jump", "f": 0.5, "fl": false, "v": 4.0, "a": false, "want": S.JUMP},
+		{"n": "falling is fall, not jump", "f": 0.5, "fl": false, "v": -4.0, "a": false, "want": S.FALL},
+		{"n": "attack reads over running", "f": 1.0, "fl": true, "v": 0.0, "a": true, "want": S.ATTACK},
+		{"n": "attack reads over falling too", "f": 0.0, "fl": false, "v": -9.0, "a": true, "want": S.ATTACK},
+	]
+	for c in cases:
+		var got: int = CharacterAnim.select(c["f"], c["fl"], c["v"], c["a"])
+		_check(c["n"], got == c["want"],
+			"got %s want %s" % [CharacterAnim.state_name(got), CharacterAnim.state_name(c["want"])])
+
+	# The run threshold must agree with the long jump's idea of "running",
+	# or he will see a run animation on a jump that does not go long, or
+	# the reverse.
+	_check("run animation threshold matches the long jump threshold",
+		is_equal_approx(CharacterAnim.RUN_FRACTION, p.long_jump_speed_fraction),
+		"anim %.2f vs jump %.2f" % [CharacterAnim.RUN_FRACTION, p.long_jump_speed_fraction])
+
+	# And it must be live on the real node, not just the pure function.
+	p.set_physics_process(true)
+	p.input.move = Vector2.ZERO
+	p.velocity = Vector3.ZERO
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check("player reports an animation state while running normally",
+		p.anim_state == S.IDLE or p.anim_state == S.FALL,
+		"state=%s" % CharacterAnim.state_name(p.anim_state))
+	p.set_physics_process(false)
+
+	# ---- the fall pose must not snap in at the apex ----
+	# Flipping on velocity.y crossing zero put the fall clip on exactly at the
+	# peak, which reads as giving up mid-jump instead of cresting.
+	p.global_position = Vector3(0, 8, 0)      # well clear of any floor
+	p.velocity = Vector3(0, -0.01, 0)         # a hair past the crest
+	p.move_and_slide()                        # refresh is_on_floor()
+	p._falling_for = 0.0
+	p._update_anim_state()
+	_check("airborne for this check", not p.is_on_floor())
+	_check("the fall pose does not engage at the apex",
+		p.anim_state == CharacterAnim.State.JUMP and p.fall_blend < 0.001,
+		"state=%s blend=%.3f" % [CharacterAnim.state_name(p.anim_state), p.fall_blend])
+
+	var step := p.get_physics_process_delta_time()
+	# Still holding the rise just before the delay elapses.
+	while p._falling_for < p.fall_anim_delay - step:
+		p.velocity.y = -1.0
+		p._update_anim_state()
+	_check("the rise pose is held through the whole delay",
+		p.anim_state == CharacterAnim.State.JUMP and p.fall_blend < 0.001,
+		"after %.3fs state=%s blend=%.3f"
+			% [p._falling_for, CharacterAnim.state_name(p.anim_state), p.fall_blend])
+
+	# And it does commit to the fall once delay plus blend have passed.
+	while p._falling_for < p.fall_anim_delay + p.fall_anim_blend + step:
+		p.velocity.y = -1.0
+		p._update_anim_state()
+	_check("the fall pose fully engages after delay plus blend",
+		p.anim_state == CharacterAnim.State.FALL and p.fall_blend > 0.999,
+		"after %.3fs state=%s blend=%.3f"
+			% [p._falling_for, CharacterAnim.state_name(p.anim_state), p.fall_blend])
+
+	# Landing resets it, or the next jump would start already falling.
+	p.velocity.y = 5.0
+	p._update_anim_state()
+	_check("rising again clears the fall blend",
+		p.fall_blend < 0.001 and p.anim_state == CharacterAnim.State.JUMP,
+		"blend=%.3f" % p.fall_blend)
+
+	# ---- animation wiring ----
+	# The art is real now, so these assert the graph actually got built rather
+	# than that the scene merely loads.
+	_check("player built an animation tree", p.animator.tree != null)
+	var stride := CharacterAnimator.read_stride(
+		"res://assets/models/player/player.stride.json")
+	_check("stride data was measured for walk and run",
+		stride.has("walk") and stride.has("run")
+			and float(stride["walk"]) > 0.5 and float(stride["run"]) > float(stride["walk"]),
+		"stride=%s" % str(stride))
+
+	# A blend space calibrated in metres per second is the whole reason the feet
+	# match the ground. If its top point were not the run clip's own speed, the
+	# clip would be stretched instead of blended and the legs would skate.
+	var bt: AnimationNodeBlendTree = p.animator.tree.tree_root
+	var ground: AnimationNodeBlendSpace1D = bt.get_node(CharacterAnimator.GROUND)
+	_check("ground blend space is calibrated to the run clip's own speed",
+		absf(ground.max_space - float(stride["run"])) < 0.01,
+		"max_space=%.2f run=%.2f" % [ground.max_space, float(stride["run"])])
+	_check("ground blend space has a point per locomotion clip",
+		ground.get_blend_point_count() == 3,
+		"points=%d" % ground.get_blend_point_count())
+
+	# glTF has no loop flag, so without this the character freezes mid-step.
+	var model := p.get_node_or_null(^"MeshRoot/Model")
+	var aps := model.find_children("*", "AnimationPlayer", true, false) if model else []
+	_check("the model carries an AnimationPlayer", not aps.is_empty())
+	if not aps.is_empty():
+		var ap: AnimationPlayer = aps[0]
+		var looped := true
+		for clip in ["idle", "walk", "run"]:
+			if not ap.has_animation(clip) or \
+					ap.get_animation(clip).loop_mode == Animation.LOOP_NONE:
+				looped = false
+		_check("idle, walk and run are marked looping", looped)
+		_check("one-shot clips are left unlooped",
+			ap.has_animation("attack")
+				and ap.get_animation("attack").loop_mode == Animation.LOOP_NONE)
+
+		# A swing has to read as a whole swing. The clip runs 1.07s while the
+		# state only lasted 0.22s, so it cut back to running partway through the
+		# wind-up and the hit was never visible.
+		var want_scale: float = ap.get_animation("attack").length / p.attack_cooldown
+		var got_scale := float(p.animator.tree.get(
+			"parameters/%s/scale" % CharacterAnimator.ATTACK))
+		_check("the attack clip is time-scaled to the cooldown",
+			absf(got_scale - want_scale) < 0.01,
+			"scale=%.3f want=%.3f" % [got_scale, want_scale])
+
+		p.velocity = Vector3.ZERO
+		p.input.move = Vector2.ZERO
+		p.input.attack_just_pressed = true
+		p._update_attack(1.0 / 60.0)
+		p.input.attack_just_pressed = false
+		var frames := int(p.attack_cooldown * 60.0) - 2
+		var held := 0
+		for i in frames:
+			p._update_timers(1.0 / 60.0)
+			p._update_anim_state()
+			if p.anim_state == CharacterAnim.State.ATTACK:
+				held += 1
+		_check("the attack pose holds for the whole cooldown",
+			held >= frames,
+			"held %d of %d frames" % [held, frames])
+
+		# The hit must land as the arm comes through, not on the button press.
+		# Firing at frame 0 burst the zombie before the swing had begun, so
+		# nothing connected the blow to the animation.
+		p._cooldown_timer = 0.0
+		p._swing_pending = false
+		p.input.attack_just_pressed = true
+		p._update_attack(1.0 / 60.0)
+		p.input.attack_just_pressed = false
+		_check("the press arms the swing without resolving it", p._swing_pending)
+		var ticks := 1
+		while p._swing_pending and ticks < 240:
+			p._update_attack(1.0 / 60.0)
+			ticks += 1
+		var landed: float = float(ticks) / 60.0
+		var want_at: float = p.attack_cooldown * p.attack_contact
+		_check("the hit lands partway into the swing, not on the press",
+			absf(landed - want_at) < 0.05,
+			"landed at %.3fs, wanted %.3fs" % [landed, want_at])
 
 	# ---- platform reachability ----
 	# A platform that needs more than this fraction of a maximum-height jump is

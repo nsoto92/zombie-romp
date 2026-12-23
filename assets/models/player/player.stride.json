@@ -1,0 +1,32 @@
+{
+  "attack": {
+    "seconds": 1.3333,
+    "speed_mps": 0.0621,
+    "travel_m": 0.0828
+  },
+  "fall": {
+    "seconds": 0.7,
+    "speed_mps": 0.003,
+    "travel_m": 0.0021
+  },
+  "idle": {
+    "seconds": 9.9333,
+    "speed_mps": 0.0152,
+    "travel_m": 0.1508
+  },
+  "jump": {
+    "seconds": 0.8333,
+    "speed_mps": 0.209,
+    "travel_m": 0.1742
+  },
+  "run": {
+    "seconds": 0.6333,
+    "speed_mps": 4.6232,
+    "travel_m": 2.9281
+  },
+  "walk": {
+    "seconds": 1.0333,
+    "speed_mps": 1.3035,
+    "travel_m": 1.3469
+  }
+}

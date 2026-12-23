@@ -22,15 +22,19 @@ A change that violates one is a bug, not a tradeoff.
 1. **No game over and no lost progress.**
    Hearts and checkpoints only.
    Running out of hearts refills them and returns the player to the last checkpoint.
-2. **No gore.**
+2. **Nothing hurts the player without warning.**
+   Enemies stop, telegraph visibly, then strike.
+   A committed enemy must not re-aim or keep chasing, so retreating always works.
+   `strike_reach` is longer than `attack_range` on purpose: if they were equal, ignoring the tell would be free and the tell would be decoration.
+3. **No gore.**
    Enemies burst into particles.
    One swing defeats exactly one enemy: the nearest to the hitbox centre.
    Area-of-effect hits read as a glitch at this age and remove any reason to position yourself.
-3. **Controller first.**
+4. **Controller first.**
    Every action gets both a keyboard and a gamepad binding, always.
-4. **Forgiving movement.**
+5. **Forgiving movement.**
    Coyote time, jump buffering and asymmetric gravity are intentional, not accidents to optimize away.
-5. **Readable at a glance.**
+6. **Readable at a glance.**
    A six-year-old must be able to tell what is dangerous, where to go, and what just happened.
 
 ## Conventions
@@ -102,6 +106,62 @@ These cost real time to find. Do not rediscover them.
 - **Navigation mesh must agree with the navigation map.**
   `cell_size` and `cell_height` are 0.25 to match the project default map, and `agent_height` is 1.75 so it lands on a whole number of voxels.
   Mismatches produce rasterization warnings.
+- **Deleting an imported Blender object does not delete its action.**
+  The action is a separate datablock, so an animation-only FBX leaves its action behind after the armature is removed, and the rig FBX brings its own.
+  With `export_animation_mode="ACTIONS"` the glTF exporter emits every action that still has a user, which leaked clips named `Armature_001|Armature|tpose` into Godot alongside the real ones and would have made AnimationTree references ambiguous.
+  `tools/mixamo_to_gltf.py` purges every action that is not a named clip, and `tests/PipelineCheck.gd` asserts the clip list matches *exactly* rather than merely containing what it wants.
+- **Mixamo's bare character download is FBX 6100, which Blender refuses.**
+  Animation downloads are 7700. The fix is to apply any animation to the character and download that With Skin.
+  Routing the rig through Godot instead was tried and rejected: Godot reads 6100 fine, but the glb round trip renamed `mixamorig:Hips` to `mixamorig_Hips` and dropped a bone, 83 to 82, which would have orphaned every animation curve.
+- **Blender 4.4+ moved fcurves out of Action.**
+  `action.fcurves` raises `AttributeError` on 5.x; they now live at `action.layers[].strips[].channelbag(slot).fcurves`.
+  `fcurves_of()` in the converter handles both.
+- **Never pipe Blender straight into grep for your own log prefix.**
+  Blender exits 0 even when a script raises, so a grep for `[mixamo]` hides tracebacks completely.
+  This swallowed an `AttributeError` and then a use-after-free, both of which looked like "the step just did nothing".
+  `tools/check_pipeline.sh` now captures to a log and greps it for `Traceback` before continuing.
+- **A Blender Python handle outlives the datablock it points at.**
+  Reading `obj.scale` after `bpy.data.objects.remove(obj)` raises `ReferenceError: StructRNA of type Object has been removed`. Capture what you need before deleting.
+- **Root motion is stripped by MEASURED world direction, not by axis index or curve magnitude.**
+  Bone location curves are in bone-local space, which lines up with no world axis and differs per rig.
+  Picking the vertical axis by index, and then from the bone rest matrix, both got it backwards and flattened the bob while leaving the travel.
+  Switching to "strip any axis whose span exceeds 30cm" fixed walk and run but erased the jump's 0.42m rise.
+  What works is nudging each axis and measuring where the bone lands in the world.
+  **Godot's bone position tracks are NOT a valid place to check this**: they are in parent-bone space with the rest transform factored out, and reading them is what misled two of those attempts.
+  Verify in Blender world space, as `tools/check_root_motion.py` does.
+- **Mixamo needs no bone-map retargeting.**
+  Retargeting moves animation between different skeletons; every Mixamo character shares `mixamorig:` bone names, so actions transfer by direct assignment.
+  The roadmap originally budgeted this as the hardest step in the pipeline. It only returns if a Mixamo animation is put on a non-Mixamo rig.
+- **These Mixamo models face +Z, not the node's -Z. Measure, never assume.**
+  Derived from the skeleton: shoulder to shoulder gives the character's right, and `up x right` gives forward.
+  `atan2(-d.x, -d.z)` points them exactly backwards. The symmetric placeholder capsule hid this for two phases, and the old test asserted the node's `-Z` aligned with travel, so **the test agreed with the bug instead of the game**.
+  `tests/ModelProbe.gd` now derives facing from the rest pose, and both the player and the zombie are checked against it. Use the REST pose: a playing clip moves the arms and skews the shoulder line.
+- **Camera yaw and facing yaw map identically, so behind is facing + PI.**
+  At yaw t the camera sits at `(sin t, 0, cos t)` from the pivot and the model's forward is `(sin t, 0, cos t)`, both measured.
+  `_begin_recenter` used to set them equal, which was only ever correct because the facing was itself half a turn out; the two errors cancelled, so the camera landed right while the character ran backwards. **Fixing either alone breaks the other.**
+  The recenter test used to assert only that the camera converged on its own target, which is true under any convention. It now asserts the camera really ends up behind.
+- **An airborne pose must not flip on `velocity.y` crossing zero.**
+  Zero is exactly the apex, so the fall clip snapped on at the peak and read as giving up mid-jump.
+  The player holds the rise for `fall_anim_delay` then crossfades over `fall_anim_blend`, both in seconds so they can be dialled against what the jump looks like.
+  The policy lives on the character, not in `CharacterAnim.select`, which stays a pure rule and just takes a `hold_jump` flag.
+- **An animation state must last as long as the clip it plays.**
+  The player's attack held for 0.22s against a 1.07s clip and was never time-scaled, so the swing cut back to running partway through the wind-up and the hit was never visible.
+  The zombie looked correct only because its clip was scaled to its commit cycle from the start. Clips are now scaled to their window on both, and `attack_cooldown` was raised to 0.55 to match the real clip rather than compress it 2.7x.
+- **A scripted edit indented with spaces silently does nothing to a tab-indented file.**
+  Every script here is run through `unexpand -t 4`, so a Python `str.replace` written with four spaces matches nothing, reports nothing, and leaves the file as it was.
+  This cost four separate edits in one session, including one that left `CharacterAnimator.current` never assigned while the transition itself worked, so the behaviour was right and only the field a test read was stale.
+  **Replace by line index after matching on `line.strip()`, and `grep` for the new text immediately.** Never trust a scripted edit that printed nothing.
+- **Godot 4.8 `add_blend_point` takes `(node, pos, at_index, name)`.**
+  Omitting the name is a deprecation warning per point, which buried real output. Check a signature with `ClassDB.class_get_method_list` rather than guessing it.
+- **glTF carries no loop flag**, so Godot imports every clip as one-shot and `idle`, `walk`, `run` and `fall` freeze at their last frame.
+  `CharacterAnimator.apply_loops()` marks them at load. The `.import` files are auto-generated, so they are not the place to fix this.
+- **Do not build an AnimationTree before the clips exist.**
+  One configured against missing animations errors on load and has to be rebuilt anyway.
+  `scripts/CharacterAnim.gd` holds the state contract as a pure static function instead, so it is testable with no scene and the tree can be driven from it later without touching the selection rule.
+- **Animation thresholds and mechanic thresholds must be the same number.**
+  `CharacterAnim.RUN_FRACTION` and `Player.long_jump_speed_fraction` both mean "running".
+  If they drift apart he sees a run animation on a jump that does not go long, or the reverse, which teaches him the wrong tell.
+  `tests/MovementCheck.tscn` asserts they match.
 - **A wired Xbox controller is invisible to Godot on macOS.**
   Wired Xbox pads speak XInput and present as USB class 255 / subclass 71 / protocol 208, not HID, and macOS ships no XInput driver, so no `IOHIDDevice` is ever created and SDL finds nothing.
   Verified on a PowerA "Xbox Series X Wired Controller": present in `system_profiler SPUSBDataType`, zero joypads reported by Godot both windowed and headless.
@@ -166,6 +226,18 @@ Last updated: 2026-12-22
 
 ## Accomplished
 
+- **2026-12-23 - Zombies now visibly react to being hit.**
+  A connecting swing read as nothing happening, for two reasons. The hit resolved on the button press at frame 0, so the zombie burst before the arm moved; it now lands at `attack_contact` (0.45 of the swing). And `bonk()` hid the mesh instantly, so there was no flinch at all; a struck zombie now reels for `hit_reaction_time` (0.28s) with knockback, a white `material_overlay` wash, and its `stagger` clip, which had been converted but unused since the art landed.
+  `CharacterAnimator` gained a HIT branch that reads over everything, including a swing in progress.
+  `_physics_process` no longer returns early while `_dying`, which is what made a hit look like a disappearance: nothing was simulated, so the knockback never carried and the clip never played.
+  **Test waits for a zombie's death are now derived from the scene.** Adding 0.28s in front of the poof left a hardcoded 0.9s wait 0.02s short, which presents as the level mysteriously not emptying rather than as a timing problem.
+
+- **2026-12-23 - Added a debug zombie respawn, F5 or RB.**
+  `TestLevel.respawn_zombies()` captures each zombie's transform at `_ready` and restores that original set, so the three can be fought repeatedly without restarting the game.
+  Gated on `OS.is_debug_build()`, so the exported build ignores it.
+  It restores the level's OWN spawns, not whatever is alive, which matters because `SliceCheck` adds zombies of its own earlier in the same run.
+  Covered including the awkward case: respawning while a bonked zombie is still sitting in the `await` on its poof, which frees it out from under a pending coroutine.
+
 - **2026-12-21 - Windows build.**
   Export templates 4.8.stable installed after verifying the 1.26 GB archive byte count and zip integrity, and that its `version.txt` matched the target directory.
   `export/windows/ZombieRomp.exe` builds as a single self-contained file, confirmed as `PE32+ executable (GUI) x86-64, for MS Windows`.
@@ -225,8 +297,24 @@ The mechanics are built. What remains is tuning, and all of it is blocked on one
 - Verify the 0.2 deadzone against real resting drift.
 - Observe him playing and record where he fights the controls.
 
+### Phase 2, character and animation, done
+
+Remaining threads, none blocking:
+
+- The zombie's `stagger` clip is converted but unused; the poof is instant by design.
+- Nobody has watched the animation play. Measurement says the feet match the ground; eyes have not confirmed it.
+
+### Superseded notes from when Phase 2 was behaviour-only
+
+- **Download rigged characters from Mixamo by hand.** It requires an Adobe sign-in, so an agent cannot fetch them.
+  The exact list, settings and file names are in `assets/models/README.md`. The user chose this route over browser automation on 2026-12-22.
+- **Blocked: both rig files need re-downloading.** `player_rig.fbx` and `zombie_rig.fbx` are FBX 6100. Apply any animation to the character and download that With Skin to get 7700.
+  The ten animation clips already in `assets/models/*/src/` are fine and need nothing.
+- Once the rigs land, run `tools/mixamo_to_gltf.py` per character, then confirm the character's world height looks right. Scale has only been verified on skeletons so far, never on a skinned mesh.
+- Build the `AnimationTree` state machine and drive it from `CharacterAnim.State`. The selection logic is already written and tested.
+- Replace the capsule meshes, and replace the placeholder scale-based wind-up tell with a real animation. Keep the timing.
+
 ### Later phases
 
-Phases 2 through 10 are specified in `README.md` and have not been started.
-Do not begin them before Phase 1 is done.
-The largest risk to this project is adding content before the movement feels good.
+Phases 3 through 10 are specified in `README.md` and have not been started.
+The largest risk to this project is adding content before the movement feels good, which still depends on a controller.

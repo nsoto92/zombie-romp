@@ -24,6 +24,14 @@ extends CharacterBody3D
 @export var gravity_rise := 22.0
 @export var gravity_fall := 32.0
 @export var jump_cut := 0.45
+
+## Seconds of hang before the fall pose starts, then how long it takes to
+## blend fully into it. Flipping at velocity.y 0 snaps to the fall pose
+## exactly at the apex, which reads as giving up mid-jump rather than
+## cresting. Both are in seconds, so they can be dialled against what the
+## jump actually looks like.
+@export var fall_anim_delay := 0.12
+@export var fall_anim_blend := 0.18
 @export var coyote_time := 0.15
 @export var jump_buffer := 0.18
 
@@ -57,7 +65,21 @@ extends CharacterBody3D
 @export var camera_recenter_epsilon := 0.02
 
 @export_group("Combat")
-@export var attack_cooldown := 0.4
+## Also the length of the swing, which is time-scaled to fit it exactly.
+## The clip runs 1.33s, so this is about 2x compression. Raised from the
+## original 0.4, where the same clip would have been crushed to 3.3x and
+## read as a twitch rather than a swing.
+##
+## This is the knob to turn if the swing looks too fast or too sluggish:
+## the animation follows it automatically, no re-export needed.
+@export var attack_cooldown := 0.65
+
+## How far into the swing the hit lands, as a fraction of it.
+##
+## It used to land on the button press, at frame 0, so the zombie burst
+## before the arm had begun to move and nothing connected the two. The hit
+## now waits for the arm to come through.
+@export_range(0.0, 1.0) var attack_contact := 0.45
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
@@ -69,10 +91,21 @@ var input := PlayerInput.new(-1)
 ## Read by the tuning overlay and the tests. Not for gameplay logic.
 var did_long_jump := false
 var camera_recentering := false
+var anim_state: CharacterAnim.State = CharacterAnim.State.IDLE
+## 0 while rising or held at the crest, 1 once fully falling. Read by the
+## overlay and the tests.
+var fall_blend := 0.0
+var _falling_for := 0.0
+var animator := CharacterAnimator.new()
+
+## glTF carries no loop flag, so Godot imports every clip as one-shot and these
+## have to be marked by hand or the character freezes at the end of a step.
+const _LOOPING: PackedStringArray = ["idle", "walk", "run", "fall"]
 
 var _coyote := 0.0
 var _buffer := 0.0
 var _cooldown_timer := 0.0
+var _swing_pending := false
 var _recenter_target := 0.0
 
 
@@ -81,6 +114,7 @@ func _ready() -> void:
 	GameState.set_checkpoint(global_transform)
 	GameState.player_died.connect(_on_died)
 	GameState.player_respawned.connect(_on_respawned)
+	_setup_animation()
 
 
 func _physics_process(delta: float) -> void:
@@ -90,10 +124,58 @@ func _physics_process(delta: float) -> void:
 	_update_attack(delta)
 	_update_movement(delta)
 	move_and_slide()
+	_update_anim_state()
 
 
 func planar_speed() -> float:
 	return Vector2(velocity.x, velocity.z).length()
+
+
+## Resolved after move_and_slide(), so is_on_floor() reflects this frame.
+## Builds the animation graph from the imported model. Silent if the model is
+## absent so the scene still runs with no art, which is what the headless
+## movement tests rely on.
+func _setup_animation() -> void:
+	var model := get_node_or_null(^"MeshRoot/Model")
+	if model == null:
+		return
+	var players := model.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		return
+	var ap: AnimationPlayer = players[0]
+	CharacterAnimator.apply_loops(ap, _LOOPING)
+	var stride := CharacterAnimator.read_stride(
+		"res://assets/models/player/player.stride.json")
+	# The attack clip is time-scaled to the cooldown so a swing always reads as
+	# a whole swing. Left unscaled it ran its full length against a window that
+	# only held the state for 0.22s, so the animation cut back to running partway
+	# the wind-up and the hit was never visible. The zombie looked right only
+	# because its clip was scaled this way from the start.
+	add_child(animator.build(ap, ["idle", "walk", "run"], stride, "attack",
+		{"up": "jump", "down": "fall"}, attack_cooldown))
+
+
+func _update_anim_state() -> void:
+	# Delta is taken from the engine rather than passed in, so the headless
+	# tests can call this with no arguments exactly as the game does.
+	var delta := get_physics_process_delta_time()
+	if is_on_floor() or velocity.y > 0.0:
+		_falling_for = 0.0
+	else:
+		_falling_for += delta
+	fall_blend = clampf(
+		(_falling_for - fall_anim_delay) / maxf(fall_anim_blend, 0.001), 0.0, 1.0)
+	anim_state = CharacterAnim.select(
+		planar_speed() / maxf(max_speed, 0.001),
+		is_on_floor(),
+		velocity.y,
+		_cooldown_timer > 0.0,
+		_falling_for <= fall_anim_delay)
+	# Real metres per second, which is what the blend space is calibrated in.
+	animator.update(planar_speed(), is_on_floor(), velocity.y,
+		anim_state == CharacterAnim.State.ATTACK, fall_blend)
+
+
 
 
 func _update_camera(delta: float) -> void:
@@ -121,12 +203,17 @@ func _update_camera(delta: float) -> void:
 ## old automatic assist spin forever, because the character's facing follows a
 ## travel direction that is itself camera-relative.
 ##
-## mesh_root and camera_pivot share a yaw convention: for a direction d, both
-## use atan2(-d.x, -d.z), since a Godot node's forward is its -Z. So the
-## character's facing yaw is already the yaw the camera wants.
+## Both yaws map the same way: at yaw t the camera sits at (sin t, 0, cos t)
+## from the pivot, and the model's forward is (sin t, 0, cos t). Both measured,
+## not assumed. Behind the character is therefore facing + PI.
+##
+## These used to be set equal, which looked right only because the facing was
+## itself inverted by half a turn. The two errors cancelled, so the camera
+## landed correctly while the character ran backwards. Fixing either alone
+## breaks the other.
 func _begin_recenter() -> void:
 	camera_recentering = true
-	_recenter_target = mesh_root.rotation.y
+	_recenter_target = mesh_root.rotation.y + PI
 
 
 func _advance_recenter(delta: float) -> void:
@@ -153,6 +240,11 @@ func _update_attack(delta: float) -> void:
 	_cooldown_timer = maxf(0.0, _cooldown_timer - delta)
 	if input.attack_just_pressed and _cooldown_timer <= 0.0:
 		_cooldown_timer = attack_cooldown
+		_swing_pending = true
+
+	# Fire once the swing has travelled far enough to look like contact.
+	if _swing_pending and _cooldown_timer <= attack_cooldown * (1.0 - attack_contact):
+		_swing_pending = false
 		_swing()
 
 
@@ -179,7 +271,8 @@ func _swing() -> void:
 			closest = d
 			target = body
 	if target != null:
-		target.bonk()
+		# Pass the hitbox centre so the zombie reels away from the blow.
+		target.bonk(centre)
 
 
 func _update_movement(delta: float) -> void:
@@ -200,10 +293,11 @@ func _update_movement(delta: float) -> void:
 
 	if wish.length_squared() > 0.001:
 		planar = planar.move_toward(wish, accel * delta)
-		# Godot meshes face -Z, so facing direction d is atan2(-d.x, -d.z).
-		# Using atan2(d.x, d.z) here would run the character backwards once a
-		# real model replaces the symmetric placeholder capsule.
-		var target_yaw := atan2(-direction.x, -direction.z)
+		# These Mixamo models face +Z, measured from the skeleton (shoulder to
+		# shoulder gives right, up x right gives forward). Aligning a +Z forward
+		# with d is atan2(d.x, d.z). The negated form ran the character backwards,
+		# which a symmetric capsule hid completely.
+		var target_yaw := atan2(direction.x, direction.z)
 		mesh_root.rotation.y = lerp_angle(mesh_root.rotation.y, target_yaw, turn_speed * delta)
 	elif is_on_floor():
 		planar = planar.move_toward(Vector3.ZERO, friction * delta)

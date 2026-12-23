@@ -9,6 +9,11 @@ extends Node
 ## gameplay script refers to GameState.
 
 var failures: PackedStringArray = []
+## How long a bonked zombie takes to vanish: it reels first, then bursts.
+## Derived from the scene rather than hardcoded. A 0.9s wait here was fine
+## until hit_reaction_time was added in front of the poof, and then it was
+## 0.02s short, which presents as the level mysteriously not emptying.
+var _death_time := 1.2
 
 
 func _check(label: String, condition: bool, detail: String = "") -> void:
@@ -20,6 +25,10 @@ func _check(label: String, condition: bool, detail: String = "") -> void:
 
 
 func _ready() -> void:
+	var probe: Node = load("res://scenes/enemies/Zombie.tscn").instantiate()
+	_death_time = float(probe.hit_reaction_time) \
+		+ float(probe.get_node("Poof").lifetime) + 0.3
+	probe.free()
 	_run()
 
 
@@ -57,7 +66,7 @@ func _run() -> void:
 		var overlaps: int = hitbox.get_overlapping_bodies().size()
 		_check("attack hitbox sees the zombie", overlaps > 0, "overlaps=%d" % overlaps)
 		player._swing()
-		await get_tree().create_timer(1.0).timeout
+		await get_tree().create_timer(_death_time).timeout
 		_check("bonked zombie is freed", not is_instance_valid(victim))
 	else:
 		_check("bonked zombie is freed", false, "victim already gone before the swing")
@@ -81,7 +90,7 @@ func _run() -> void:
 	_check("all three crowd zombies are inside the hitbox", inside >= 3, "inside=%d" % inside)
 
 	player._swing()
-	await get_tree().create_timer(1.2).timeout
+	await get_tree().create_timer(_death_time).timeout
 	var alive: int = 0
 	for z in crowd:
 		if is_instance_valid(z):
@@ -108,6 +117,43 @@ func _run() -> void:
 	_check("respawn returns the player to the checkpoint",
 		player.global_position.distance_to(Vector3(3, 1, 3)) < 0.01,
 		"pos=%v" % player.global_position)
+
+	# ---- zombie respawn, for playtesting ----
+	# Three zombies, each gone for good, meant restarting the game to try the
+	# combat again.
+	var zs: Node3D = level.get_node("Zombies")
+	# The ORIGINAL set, not whatever is alive now: earlier checks in this file
+	# add zombies of their own, and respawn deliberately restores the level's
+	# own spawns rather than anything added since.
+	var started: int = level._spawns.size()
+	for z in zs.get_children():
+		if z.has_method(&"bonk"):
+			z.bonk()
+	await get_tree().create_timer(_death_time).timeout
+	_check("bonking every zombie empties the level",
+		zs.get_child_count() == 0, "%d left" % zs.get_child_count())
+
+	level.respawn_zombies()
+	await get_tree().process_frame
+	var back := 0
+	for z in zs.get_children():
+		if z.has_method(&"bonk"):
+			back += 1
+	_check("respawn restores the original set, all bonkable",
+		back == started, "%d of %d" % [back, started])
+
+	# Respawning mid-death is the awkward case: a bonked zombie is sitting in
+	# an await waiting on its poof before freeing itself, so the respawn frees
+	# it out from under a pending coroutine.
+	zs.get_child(0).bonk()
+	level.respawn_zombies()
+	await get_tree().create_timer(1.0).timeout
+	var after_death := 0
+	for z in zs.get_children():
+		if z.has_method(&"bonk"):
+			after_death += 1
+	_check("respawning while one is still dying is safe",
+		after_death == started, "%d of %d" % [after_death, started])
 
 	print("")
 	if failures.is_empty():
