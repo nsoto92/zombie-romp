@@ -21,6 +21,17 @@ func _check(label: String, condition: bool, detail: String = "") -> void:
 		print("	 FAIL  ", label, "	 ", detail)
 
 
+## Height of the solid surface under a point, or -100.0 where there is none.
+## Measured rather than read off a node, so it tests the world as built.
+func _surface(p: Node3D, x: float, z: float) -> float:
+	var from := Vector3(x, 50.0, z)
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 120.0)
+	q.collision_mask = 1
+	q.exclude = [p.get_rid()]
+	var hit := p.get_world_3d().direct_space_state.intersect_ray(q)
+	return -100.0 if hit.is_empty() else float(hit.position.y)
+
+
 func _ready() -> void:
 	_run()
 
@@ -77,7 +88,7 @@ func _run() -> void:
 	# the character visibly ran backwards. A symmetric capsule hid it, and the
 	# test agreed with the bug rather than with the game.
 	p.velocity = Vector3.ZERO
-	p.input.move = Vector2(0, -1)           # stick pushed "up" = forward
+	p.input.move = Vector2(0, -1)			# stick pushed "up" = forward
 	p.mesh_root.rotation.y = 0.0
 	for i in 60:
 		p._update_movement(1.0 / 60.0)
@@ -120,7 +131,7 @@ func _run() -> void:
 	p.input.move = Vector2.ZERO
 	p.velocity = Vector3.ZERO
 	p.mesh_root.rotation.y = 0.0
-	p.camera_pivot.rotation.y = 0.0     # half a turn from the facing+PI target
+	p.camera_pivot.rotation.y = 0.0		# half a turn from the facing+PI target
 	p.input.camera = Vector2.ZERO
 	p.input.recenter_just_pressed = true
 	p._update_camera(1.0 / 60.0)
@@ -207,9 +218,9 @@ func _run() -> void:
 	# ---- the fall pose must not snap in at the apex ----
 	# Flipping on velocity.y crossing zero put the fall clip on exactly at the
 	# peak, which reads as giving up mid-jump instead of cresting.
-	p.global_position = Vector3(0, 8, 0)      # well clear of any floor
-	p.velocity = Vector3(0, -0.01, 0)         # a hair past the crest
-	p.move_and_slide()                        # refresh is_on_floor()
+	p.global_position = Vector3(0, 8, 0)	  # well clear of any floor
+	p.velocity = Vector3(0, -0.01, 0)		  # a hair past the crest
+	p.move_and_slide()						  # refresh is_on_floor()
 	p._falling_for = 0.0
 	p._update_anim_state()
 	_check("airborne for this check", not p.is_on_floor())
@@ -327,47 +338,68 @@ func _run() -> void:
 			absf(landed - want_at) < 0.05,
 			"landed at %.3fs, wanted %.3fs" % [landed, want_at])
 
-	# ---- platform reachability ----
-	# A platform that needs more than this fraction of a maximum-height jump is
-	# not forgiving enough for a six-year-old, who will not hit the apex or the
-	# edge cleanly. StepHigh once sat at 2.5, which was 136% of apex from the
-	# ground: not hard, impossible.
+	# ---- the built world, measured by raycast ----
+	# Asserted against the surface the player actually stands on rather than
+	# against named nodes. The geometry is generated now, so node names are an
+	# implementation detail; the height of the ground is not.
+	#
+	# A platform needing more than this fraction of a full jump is not
+	# forgiving enough for a six-year-old, who will not hit the apex or the
+	# edge cleanly. One tread once sat at 136% of apex: not hard, impossible.
 	const REACH_BUDGET := 0.7
 	var apex: float = (p.jump_velocity * p.jump_velocity) / (2.0 * p.gravity_rise)
-	var region: Node3D = level.get_node("NavigationRegion3D")
 
-	var treads: Array[String] = ["StepLow", "StepMid", "StepHigh"]
-	var prev_top := 0.0          # ground surface
-	var prev_near_z := 0.0
-	var first := true
-	for tread_name in treads:
-		var node: StaticBody3D = region.get_node(tread_name)
-		var box: BoxShape3D = node.get_node("CollisionShape3D").shape
-		var top: float = node.position.y + box.size.y * 0.5
-		var near_z: float = node.position.z + box.size.z * 0.5
-		var far_z: float = node.position.z - box.size.z * 0.5
-		var rise: float = top - prev_top
-		_check("%s is reachable in one jump" % tread_name,
+	# Staircase: three 1.0 rises up the east side.
+	var stair_x := 12.0
+	var stair_tops: Array[float] = []
+	for z in [3.0, -2.0, -8.0, -14.0]:
+		stair_tops.append(_surface(p, stair_x, z))
+	_check("the ground is where the floor is drawn",
+		absf(stair_tops[0]) < 0.01, "floor at %.2f" % stair_tops[0])
+	for i in 3:
+		var rise: float = stair_tops[i + 1] - stair_tops[i]
+		_check("stair tread %d is reachable in one jump" % (i + 1),
 			rise > 0.0 and rise <= apex * REACH_BUDGET,
 			"rise %.2f vs apex %.2f (%.0f%%, budget %.0f%%)" % [
 				rise, apex, rise / apex * 100.0, REACH_BUDGET * 100.0])
-		if not first:
-			# Treads must touch: a hole means a precision jump, and an overlap
-			# puts an overhang above the lower tread that blocks jumping up.
-			var seam: float = prev_near_z - (near_z)
-			_check("%s meets the tread below it with no gap or overhang" % tread_name,
-				absf(seam) < 0.01, "seam %.2f units" % seam)
-		prev_top = top
-		prev_near_z = far_z
-		first = false
 
-	for pad_name in ["GapPadNear", "GapPadFar"]:
-		var pad: StaticBody3D = region.get_node(pad_name)
-		var pbox: BoxShape3D = pad.get_node("CollisionShape3D").shape
-		var ptop: float = pad.position.y + pbox.size.y * 0.5
-		_check("%s is reachable from the ground" % pad_name,
-			ptop <= apex * REACH_BUDGET,
-			"top %.2f vs apex %.2f (%.0f%%)" % [ptop, apex, ptop / apex * 100.0])
+	# Treads must meet: a hole is a precision jump, an overlap is an overhang
+	# that blocks jumping up. Sampled either side of each boundary.
+	for seam_z in [-5.0, -11.0]:
+		var near: float = _surface(p, stair_x, seam_z + 0.4)
+		var far: float = _surface(p, stair_x, seam_z - 0.4)
+		_check("the treads meet cleanly at z=%.0f" % seam_z,
+			absf(far - near - 1.0) < 0.01 and near > -50.0 and far > -50.0,
+			"%.2f then %.2f" % [near, far])
+
+	# The ramp rises in halves, which is exactly what a zombie can climb, so it
+	# can follow you up. The staircase cannot be followed. That contrast is the
+	# point of having both.
+	var climb: float = level.region.navigation_mesh.agent_max_climb
+	var ramp_a: float = _surface(p, -7.0, -6.5)
+	var ramp_b: float = _surface(p, -7.0, -7.5)
+	_check("the ramp rises in steps a zombie can follow",
+		ramp_b - ramp_a > 0.0 and ramp_b - ramp_a <= climb + 0.001,
+		"rise %.2f vs agent climb %.2f" % [ramp_b - ramp_a, climb])
+	_check("the staircase rises in steps a zombie cannot follow",
+		stair_tops[1] - stair_tops[0] > climb,
+		"rise %.2f vs agent climb %.2f" % [stair_tops[1] - stair_tops[0], climb])
+
+	# The pit has to actually be a hole. It used to be two pads sitting on
+	# solid ground, so missing the long jump cost nothing and the move had no
+	# reason to exist.
+	var in_pit: float = _surface(p, -13.0, 0.0)
+	_check("the pit is open to the bottom", in_pit < -50.0,
+		"found ground at %.2f" % in_pit)
+	var take_off: float = _surface(p, -9.5, 0.0)
+	var landing: float = _surface(p, -16.5, 0.0)
+	_check("both sides of the pit are solid floor",
+		absf(take_off) < 0.01 and absf(landing) < 0.01,
+		"%.2f and %.2f" % [take_off, landing])
+	_check("the pit is the width the long jump was tuned for",
+		is_equal_approx(float(level.PIT.size.x), 6.0),
+		"%d units" % level.PIT.size.x)
+
 
 	# ---- tuning overlay ----
 	# _report() only runs while the overlay is visible, so nothing else in this
@@ -408,15 +440,15 @@ func _run() -> void:
 	# Held above a staircase tread: it has to find the TREAD, not the floor
 	# 0.9m below it, or it would promise a landing that is not there.
 	var over_step: float = p.landing.follow(
-		p.get_world_3d(), Vector3(11, 5.0, 4), p.get_rid())
+		p.get_world_3d(), Vector3(12, 5.0, -2), p.get_rid())
 	_check("the marker finds the step below, not the distant floor",
-		absf(over_step - 4.1) < 0.3,
-		"%.2fm above, expected about 4.1" % over_step)
+		absf(over_step - 4.0) < 0.3,
+		"%.2fm above the tread, expected about 4.0" % over_step)
 	# The real invariant is that the projection box STRADDLES the surface.
 	# Asserting a fixed offset instead just re-encodes whatever the offset
 	# happened to be, and a box resting its lower face exactly on the ground
 	# is the bug that stopped the marker drawing at all.
-	var step_top := 0.9
+	var step_top := 1.0
 	var box_lo: float = (p.landing.decal.global_position.y
 		- p.landing.decal.size.y * 0.5)
 	var box_hi: float = (p.landing.decal.global_position.y

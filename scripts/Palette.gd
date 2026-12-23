@@ -14,9 +14,15 @@ extends RefCounted
 ##	   warmer than the ground it sits on, so a ledge separates from the floor
 ##	   by value alone, before any outline or shadow.
 ##
-## Themed areas later should re-tint ground and platform freely, but must keep
-## the platform-lighter-than-ground relationship and must not spend gold or red
-## on decoration.
+## Terrain colour now comes from the Kenney kit, whose grass-and-earth blocks
+## already satisfy the ground/platform rule. GROUND and PLATFORM stay here as
+## the statement of that rule, and as the fallback for any surface built from
+## primitives rather than kit pieces.
+##
+## Themed areas should re-tint freely, but must keep the
+## platform-lighter-than-ground relationship and must not spend gold or red on
+## decoration. GOAL and HAZARD are the colours no asset pack supplies, because
+## they mean something rather than depict something.
 
 ## Kept as constants so tests can assert the relationships, not just the hues.
 const GROUND := Color(0.36, 0.47, 0.31)

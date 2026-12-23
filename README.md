@@ -244,6 +244,27 @@ Still open:
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
 The second half of that is done. The first half needs a rig.
 
+### The kit, and why the level is generated
+
+The Kenney kit ships GLB, which Godot imports natively, so there is no Blender step here at all.
+Every piece is a single surface sharing one 512x512 palette texture, which means the whole world is one material.
+Note that the GLBs reference `Textures/colormap.png` as an **external** file rather than embedding it, so that file has to stay beside them.
+
+A kit block is 1.00 unit and sits on its own origin.
+The kit is drawn for Kenney's own characters, which are about 0.91 tall, so our 1.6m player is nearly twice their height.
+It is kept at 1:1 anyway: a 1.0 block is a comfortable single step against the 1.84m jump apex, and two blocks is a long jump.
+Scaling the kit up to match Kenney's proportions would make every jump marginal.
+
+The geometry is **generated in code**, not authored in the scene file.
+The floor alone is several hundred tiles, and hand-edited scene files have already cost this project a level-sized checkpoint volume and a staircase nobody could reach.
+Tiles are drawn with `MultiMeshInstance3D`, so a field of hundreds is one draw call, and collision is a handful of boxes underneath rather than one body per tile.
+
+The layout gives the two movement affordances a reason to exist:
+
+- A **staircase** of 1.0 rises, which a zombie cannot follow, because the navmesh agent only climbs 0.5.
+- A **ramp** of 0.5 rises, which a zombie can. Which way you run is therefore a real decision.
+- A **pit** that needs the long jump. The gap pads used to sit on solid ground, so missing the jump cost nothing and the move had no purpose.
+
 ### How you know where you will land
 
 The sun casts a real shadow, but a slanted shadow is useless for judging a landing: it falls away to one side, and at the top of a jump the character covers it.
@@ -334,14 +355,15 @@ Once committed the zombie stops moving and cannot re-aim, which makes backing aw
 
 ## Phase 3 - A world that reads
 
-- [ ] Bring in a Kenney CC0 environment kit and set up the material pipeline
-- [ ] Replace the grey 40x40 plane with real geometry: ledges, ramps, a few heights
+- [x] Bring in a Kenney CC0 environment kit and set up the material pipeline
+- [x] Replace the grey 40x40 plane with real geometry: ledges, ramps, a few heights
 - [x] Lighting and sky that make depth readable, with shadows that show where you will land
 - [x] Visual language for danger versus safe versus goal, consistent everywhere
 
 **The Kenney kit has to be downloaded by hand.**
 Their pages are served with `robots: noai` and `tdm-reservation: 1`, an explicit opt-out from automated collection, and the download itself goes through a scripted endpoint that refuses a plain request.
 The assets are CC0 and free to use; it is the automated fetching they have asked people not to do, so that step is a manual one like Mixamo was.
+Platformer Kit 4.1 is in `assets/models/kit/`, with its licence beside it.
 
 **Done when:** he can tell where he is meant to go without being told.
 

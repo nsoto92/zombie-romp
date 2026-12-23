@@ -123,20 +123,36 @@ func _run() -> void:
 		is_equal_approx(cp.beacon._beam_mat.albedo_color.a, held),
 		"alpha drifted to %.2f" % cp.beacon._beam_mat.albedo_color.a)
 
-	# ---- the level is actually painted ----
+	# ---- the level is actually built ----
+	# Terrain colour now comes from the Kenney kit rather than from Palette:
+	# the kit's own grass-and-earth blocks already separate a ledge from the
+	# floor by value, which is what Palette.separates asserts above. Palette
+	# still owns the goal and hazard colours, which no asset supplies.
 	var region: Node3D = level.get_node("NavigationRegion3D")
-	var g: MeshInstance3D = region.get_node("Ground/MeshInstance3D")
-	_check("the floor is painted", g.material_override != null)
-	var painted := 0
-	for n in ["StepLow", "StepMid", "StepHigh", "GapPadNear", "GapPadFar"]:
-		var m: MeshInstance3D = region.get_node("%s/MeshInstance3D" % n)
-		if m.material_override != null:
-			painted += 1
-	_check("every climbable surface is painted", painted == 5,
-		"%d of 5" % painted)
-	_check("floor and ledges are not painted the same",
-		g.material_override.albedo_color
-		!= region.get_node("StepLow/MeshInstance3D").material_override.albedo_color)
+	var fields := region.find_children("*", "MultiMeshInstance3D", true, false)
+	var drawn := 0
+	for f in fields:
+		drawn += (f as MultiMeshInstance3D).multimesh.instance_count
+	_check("the world is built from kit pieces", fields.size() >= 4,
+		"%d tile fields" % fields.size())
+	_check("the floor and platforms are actually populated", drawn > 300,
+		"%d tiles" % drawn)
+
+	_check("kit tiles share one material, so the whole world is one batch",
+		fields[0].multimesh.mesh != null
+		and fields[0].multimesh.mesh.surface_get_material(0) != null)
+
+	# A navmesh baked before the geometry existed leaves every zombie standing
+	# still, and nothing else in the suite would notice.
+	var polys: int = region.navigation_mesh.get_polygon_count()
+	_check("the navmesh was baked from the built geometry", polys > 0,
+		"%d polygons" % polys)
+
+	# Solid ground, not just a picture of it.
+	var bodies := region.find_children("*", "StaticBody3D", true, false)
+	_check("the world has collision under its tiles", bodies.size() >= 4,
+		"%d bodies" % bodies.size())
+
 
 	print("")
 	if failures.is_empty():

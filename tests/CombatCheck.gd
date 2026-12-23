@@ -149,6 +149,38 @@ func _run() -> void:
 	walker.free()
 	await get_tree().process_frame
 
+	# ---- a zombie must never freeze mid-chase ----
+	# This is a regression guard with a real bug behind it. The baked navmesh
+	# floats 0.5 above the floor, and the agent judges a waypoint reached by
+	# 3D distance, so while path_desired_distance was also 0.5 that distance
+	# could never close and a zombie would stop dead on the spot. It only
+	# appeared once the floor became several pieces and paths grew
+	# intermediate waypoints; on a single-box floor every path was two points
+	# long and nothing ever hit it.
+	#
+	# Several spots, because the old bug struck at some and not others.
+	_reset_health()
+	player.global_position = Vector3(0, 0.1, 0)
+	var frozen: PackedStringArray = []
+	for spot in [Vector3(0, 0.1, -9), Vector3(0, 0.1, -7), Vector3(3, 0.1, -9),
+			Vector3(-6, 0.1, 5), Vector3(8, 0.1, 3)]:
+		var runner := _spawn(spot)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		var from: Vector3 = runner.global_position
+		for _f in 60:
+			await get_tree().physics_frame
+		var gained: float = Vector2(runner.global_position.x - from.x,
+			runner.global_position.z - from.z).length()
+		# 60 frames at speed 2.6 is about 2.6m; anything under a metre is a
+		# zombie that stopped rather than one that merely turned a corner.
+		if gained < 1.0:
+			frozen.append("%v moved %.2fm" % [spot, gained])
+		runner.free()
+		await get_tree().process_frame
+	_check("no zombie freezes mid-chase anywhere on the floor",
+		frozen.is_empty(), ", ".join(frozen))
+
 	# ---- 7c. a hit has to read as a hit ----
 	# It used to vanish the instant it was struck: no flinch, no push, nothing
 	# to tell the player their swing had connected.

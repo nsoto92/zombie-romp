@@ -182,6 +182,14 @@ func _chase(delta: float) -> void:
 		_hold()
 		return
 
+	# NOTE: the agent's path_desired_distance MUST stay above the height the
+	# baked navmesh floats above the floor, which is 0.5 here. The agent decides
+	# a waypoint is reached by 3D distance, so with both at 0.5 that distance
+	# can never close and it sits on the spot forever. On the old single-box
+	# floor the path was two points long and the final one used
+	# target_desired_distance, so nothing ever hit it; the moment the floor
+	# became several pieces and paths grew intermediate waypoints, zombies
+	# began freezing mid-chase.
 	var next := agent.get_next_path_position()
 	var dir := next - global_position
 	dir.y = 0.0
