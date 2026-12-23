@@ -9,6 +9,11 @@ extends Node
 ## gameplay script refers to GameState.
 
 var failures: PackedStringArray = []
+## How long a bonked zombie takes to vanish: it reels first, then bursts.
+## Derived from the scene rather than hardcoded. A 0.9s wait here was fine
+## until hit_reaction_time was added in front of the poof, and then it was
+## 0.02s short, which presents as the level mysteriously not emptying.
+var _death_time := 1.2
 
 
 func _check(label: String, condition: bool, detail: String = "") -> void:
@@ -20,6 +25,10 @@ func _check(label: String, condition: bool, detail: String = "") -> void:
 
 
 func _ready() -> void:
+	var probe: Node = load("res://scenes/enemies/Zombie.tscn").instantiate()
+	_death_time = float(probe.hit_reaction_time) \
+		+ float(probe.get_node("Poof").lifetime) + 0.3
+	probe.free()
 	_run()
 
 
@@ -57,7 +66,7 @@ func _run() -> void:
 		var overlaps: int = hitbox.get_overlapping_bodies().size()
 		_check("attack hitbox sees the zombie", overlaps > 0, "overlaps=%d" % overlaps)
 		player._swing()
-		await get_tree().create_timer(1.0).timeout
+		await get_tree().create_timer(_death_time).timeout
 		_check("bonked zombie is freed", not is_instance_valid(victim))
 	else:
 		_check("bonked zombie is freed", false, "victim already gone before the swing")
@@ -81,7 +90,7 @@ func _run() -> void:
 	_check("all three crowd zombies are inside the hitbox", inside >= 3, "inside=%d" % inside)
 
 	player._swing()
-	await get_tree().create_timer(1.2).timeout
+	await get_tree().create_timer(_death_time).timeout
 	var alive: int = 0
 	for z in crowd:
 		if is_instance_valid(z):
@@ -120,7 +129,7 @@ func _run() -> void:
 	for z in zs.get_children():
 		if z.has_method(&"bonk"):
 			z.bonk()
-	await get_tree().create_timer(0.9).timeout
+	await get_tree().create_timer(_death_time).timeout
 	_check("bonking every zombie empties the level",
 		zs.get_child_count() == 0, "%d left" % zs.get_child_count())
 

@@ -149,6 +149,40 @@ func _run() -> void:
 	walker.free()
 	await get_tree().process_frame
 
+	# ---- 7c. a hit has to read as a hit ----
+	# It used to vanish the instant it was struck: no flinch, no push, nothing
+	# to tell the player their swing had connected.
+	_reset_health()
+	player.global_position = Vector3(0, 0.1, 0)
+	var struck_z := _spawn(Vector3(0, 0.1, -2.0))
+	await get_tree().create_timer(0.3).timeout
+	var where: Vector3 = struck_z.global_position
+	struck_z.bonk(player.global_position)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+	_check("a struck zombie is still visible while it reels",
+		struck_z.mesh_root.visible, "hidden immediately, as it used to be")
+	_check("a struck zombie plays its stagger clip",
+		struck_z.animator.current == CharacterAnimator.HIT,
+		"animator branch is '%s'" % struck_z.animator.current)
+
+	# Knocked away from the blow, not toward it.
+	var shove := Vector3(struck_z.velocity.x, 0.0, struck_z.velocity.z)
+	var away: Vector3 = where - player.global_position
+	away.y = 0.0
+	_check("a struck zombie is knocked away from the blow",
+		shove.length() > 1.0 and shove.normalized().dot(away.normalized()) > 0.9,
+		"shove=%v away=%v" % [shove, away.normalized()])
+	_check("a struck zombie cannot be hit again",
+		not struck_z.get_collision_layer_value(3))
+
+	# And it does still burst, after reeling rather than instead of it.
+	await get_tree().create_timer(
+		struck_z.hit_reaction_time + struck_z.get_node("Poof").lifetime + 0.4).timeout
+	_check("a struck zombie still bursts and is freed",
+		not is_instance_valid(struck_z))
+
 	# ---- 8. the strike must reach further than the stopping distance ----
 	var probe: CharacterBody3D = zombie_scene.instantiate()
 	_check("strike reaches past the stopping distance, so the tell matters",

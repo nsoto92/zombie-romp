@@ -24,6 +24,7 @@ extends RefCounted
 const GROUND := "ground"
 const AIR := "air"
 const ATTACK := "attack"
+const HIT := "hit"
 
 var tree: AnimationTree
 ## Which branch was last requested. Read by tests and the tuning overlay.
@@ -31,6 +32,8 @@ var current := GROUND
 var _has_attack := false
 var _has_air := false
 var _attack_scale := 1.0
+var _has_hit := false
+var _hit_scale := 1.0
 
 ## stride maps clip name to the natural ground speed the clip was authored at.
 ## Clips absent from it, or standing still, sit at 0.
@@ -71,7 +74,8 @@ func _anim(clip: String) -> AnimationNodeAnimation:
 ## breaks the one thing the telegraph exists to do.
 func build(anim_player: AnimationPlayer, ground_clips: PackedStringArray,
 		stride: Dictionary, attack_clip: String, air_clips: Dictionary,
-		attack_seconds := 0.0) -> AnimationTree:
+		attack_seconds := 0.0, hit_clip := "",
+		hit_seconds := 0.0) -> AnimationTree:
 	var blend := AnimationNodeBlendSpace1D.new()
 	blend.min_space = 0.0
 	var top := 0.0
@@ -115,6 +119,19 @@ func build(anim_player: AnimationPlayer, ground_clips: PackedStringArray,
 			root.add_node(ATTACK, _anim(attack_clip))
 		inputs.append(ATTACK)
 
+	_has_hit = hit_clip != "" and anim_player.has_animation(hit_clip)
+	if _has_hit:
+		var hit_len := anim_player.get_animation(hit_clip).length
+		if hit_seconds > 0.0 and hit_len > 0.0:
+			root.add_node("hit_clip", _anim(hit_clip))
+			var hit_scaler := AnimationNodeTimeScale.new()
+			root.add_node(HIT, hit_scaler)
+			root.connect_node(HIT, 0, "hit_clip")
+			_hit_scale = hit_len / hit_seconds
+		else:
+			root.add_node(HIT, _anim(hit_clip))
+		inputs.append(HIT)
+
 	var select := AnimationNodeTransition.new()
 	select.input_count = inputs.size()
 	select.xfade_time = 0.12
@@ -131,16 +148,22 @@ func build(anim_player: AnimationPlayer, ground_clips: PackedStringArray,
 	tree.active = true
 	if _attack_scale != 1.0:
 		tree.set("parameters/%s/scale" % ATTACK, _attack_scale)
+	if _hit_scale != 1.0:
+		tree.set("parameters/%s/scale" % HIT, _hit_scale)
 	return tree
 
 
 ## Called every physics frame with the character's real movement.
 func update(speed: float, on_floor: bool, vertical: float, attacking: bool,
-		air_blend := -1.0) -> void:
+		air_blend := -1.0, hit := false) -> void:
 	if tree == null:
 		return
 	var want := GROUND
-	if attacking and _has_attack:
+	# Being hit reads over everything, including a swing already in progress.
+	# Nothing else the character is doing matters once it has been clobbered.
+	if hit and _has_hit:
+		want = HIT
+	elif attacking and _has_attack:
 		want = ATTACK
 	elif not on_floor and _has_air:
 		want = AIR

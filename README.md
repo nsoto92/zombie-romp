@@ -239,11 +239,24 @@ Also built, ahead of the art landing:
 
 Still open:
 
-- [ ] The zombie's `stagger` clip is downloaded and converted but unused. The poof is instant by design, so using it means deciding whether a bonk should delay the kill feedback.
 - [ ] Animation has only been verified headlessly and by measurement. Nobody has watched it move yet.
 
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
 The second half of that is done. The first half needs a rig.
+
+### How a hit tells you it landed
+
+Two things used to make a connecting swing read as nothing happening at all.
+
+The hit resolved on the **button press**, at frame 0 of the swing, so the zombie burst before the arm had begun to move.
+It now lands at `attack_contact`, part way through, as the arm comes through.
+
+And `bonk()` hid the mesh instantly, so there was no flinch and no push: the zombie simply ceased to exist.
+A struck zombie now reels for `hit_reaction_time` first, during which it is knocked away from the blow, washed briefly white, and plays its `stagger` clip, which until now was downloaded and unused.
+Then it bursts, as before.
+
+It leaves the enemy layer the moment it is struck, so a reeling zombie can neither be hit again nor land the strike it was winding up.
+The reel is kept short, because the burst is the reward and a six-year-old should not be made to wait for it.
 
 ### Why the fall animation waits
 

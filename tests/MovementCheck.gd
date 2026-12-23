@@ -308,6 +308,25 @@ func _run() -> void:
 			held >= frames,
 			"held %d of %d frames" % [held, frames])
 
+		# The hit must land as the arm comes through, not on the button press.
+		# Firing at frame 0 burst the zombie before the swing had begun, so
+		# nothing connected the blow to the animation.
+		p._cooldown_timer = 0.0
+		p._swing_pending = false
+		p.input.attack_just_pressed = true
+		p._update_attack(1.0 / 60.0)
+		p.input.attack_just_pressed = false
+		_check("the press arms the swing without resolving it", p._swing_pending)
+		var ticks := 1
+		while p._swing_pending and ticks < 240:
+			p._update_attack(1.0 / 60.0)
+			ticks += 1
+		var landed: float = float(ticks) / 60.0
+		var want_at: float = p.attack_cooldown * p.attack_contact
+		_check("the hit lands partway into the swing, not on the press",
+			absf(landed - want_at) < 0.05,
+			"landed at %.3fs, wanted %.3fs" % [landed, want_at])
+
 	# ---- platform reachability ----
 	# A platform that needs more than this fraction of a maximum-height jump is
 	# not forgiving enough for a six-year-old, who will not hit the apex or the

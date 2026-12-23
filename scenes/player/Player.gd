@@ -74,6 +74,13 @@ extends CharacterBody3D
 ## the animation follows it automatically, no re-export needed.
 @export var attack_cooldown := 0.65
 
+## How far into the swing the hit lands, as a fraction of it.
+##
+## It used to land on the button press, at frame 0, so the zombie burst
+## before the arm had begun to move and nothing connected the two. The hit
+## now waits for the arm to come through.
+@export_range(0.0, 1.0) var attack_contact := 0.45
+
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var mesh_root: Node3D = $MeshRoot
@@ -98,6 +105,7 @@ const _LOOPING: PackedStringArray = ["idle", "walk", "run", "fall"]
 var _coyote := 0.0
 var _buffer := 0.0
 var _cooldown_timer := 0.0
+var _swing_pending := false
 var _recenter_target := 0.0
 
 
@@ -232,6 +240,11 @@ func _update_attack(delta: float) -> void:
 	_cooldown_timer = maxf(0.0, _cooldown_timer - delta)
 	if input.attack_just_pressed and _cooldown_timer <= 0.0:
 		_cooldown_timer = attack_cooldown
+		_swing_pending = true
+
+	# Fire once the swing has travelled far enough to look like contact.
+	if _swing_pending and _cooldown_timer <= attack_cooldown * (1.0 - attack_contact):
+		_swing_pending = false
 		_swing()
 
 
@@ -258,7 +271,8 @@ func _swing() -> void:
 			closest = d
 			target = body
 	if target != null:
-		target.bonk()
+		# Pass the hitbox centre so the zombie reels away from the blow.
+		target.bonk(centre)
 
 
 func _update_movement(delta: float) -> void:

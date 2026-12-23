@@ -226,6 +226,12 @@ Last updated: 2026-12-22
 
 ## Accomplished
 
+- **2026-12-23 - Zombies now visibly react to being hit.**
+  A connecting swing read as nothing happening, for two reasons. The hit resolved on the button press at frame 0, so the zombie burst before the arm moved; it now lands at `attack_contact` (0.45 of the swing). And `bonk()` hid the mesh instantly, so there was no flinch at all; a struck zombie now reels for `hit_reaction_time` (0.28s) with knockback, a white `material_overlay` wash, and its `stagger` clip, which had been converted but unused since the art landed.
+  `CharacterAnimator` gained a HIT branch that reads over everything, including a swing in progress.
+  `_physics_process` no longer returns early while `_dying`, which is what made a hit look like a disappearance: nothing was simulated, so the knockback never carried and the clip never played.
+  **Test waits for a zombie's death are now derived from the scene.** Adding 0.28s in front of the poof left a hardcoded 0.9s wait 0.02s short, which presents as the level mysteriously not emptying rather than as a timing problem.
+
 - **2026-12-23 - Added a debug zombie respawn, F5 or RB.**
   `TestLevel.respawn_zombies()` captures each zombie's transform at `_ready` and restores that original set, so the three can be fought repeatedly without restarting the game.
   Gated on `OS.is_debug_build()`, so the exported build ignores it.
