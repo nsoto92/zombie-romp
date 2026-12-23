@@ -226,6 +226,14 @@ Last updated: 2026-12-22
 
 ## Accomplished
 
+- **2026-12-23 - Fences and trees are solid (reported: the player walked through fences).**
+  `Kit.solid_field` pairs with `Kit.tiles`: one `StaticBody3D` carrying one shape per placement, built from the same transforms as the meshes so the two cannot drift apart.
+  A railing you can walk through is worse than no railing, because it reads as a barrier and then lies, at the one edge where falling matters.
+  Trees are stopped at a 0.34 trunk box rather than the canopy AABB; ground cover stays walk-through on purpose.
+  These bodies are added before `bake_navigation_mesh`, so they are navmesh obstacles too and zombies now path around trees.
+
+  **`MultiMesh.get_instance_transform()` reads back as (0,0,0)** once instances are set this way. My first repro asked the visual where its trees were, got the origin, and tested an empty patch of grass - the collision had in fact been working. Ask the COLLIDER where a decoration is, never the MultiMesh.
+
 - **2026-12-23 - Phase 4 begun: losing a heart is now unmistakable.**
   `Impact` gives trauma-based camera shake (amplitude on trauma squared, so hits accumulate instead of restarting an animation) and a hit-stop freeze whose timer ignores `time_scale`, or it would be slowed by the freeze it is timing.
   `GameState.took_damage(from)` is a NEW signal, distinct from `health_changed`, which also fires on healing and respawn; it carries where the blow came from so the player is knocked away from it.

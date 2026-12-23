@@ -128,6 +128,46 @@ static func solid(piece: String, body := Body.BOX) -> StaticBody3D:
 	return sb
 
 
+## Collision for a field of tiles: ONE body carrying one shape per placement.
+##
+## Paired with tiles() for anything that looks solid. A railing you can walk
+## straight through is worse than no railing, because it reads as a barrier and
+## then lies about it. One body rather than one per piece keeps the node count
+## down; shapes built from the same placements as the meshes means the two
+## cannot drift apart.
+##
+## `shape_size` overrides the mesh bounds, for pieces whose silhouette is not
+## what should block you: a tree should stop you at its trunk, not at the full
+## width of its canopy.
+static func solid_field(piece: String, placements: Array[Transform3D],
+		shape_size := Vector3.ZERO) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "Solid_%s" % piece
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var m := mesh(piece)
+	if m == null:
+		return body
+
+	var bounds := m.get_aabb()
+	var size := shape_size if shape_size != Vector3.ZERO else bounds.size
+	var box := BoxShape3D.new()
+	box.size = size
+	# Sits on its own origin like every kit piece, so the box centre is half a
+	# height up, not at the feet.
+	var lift := Vector3(0.0, size.y * 0.5, 0.0)
+
+	for at in placements:
+		var cs := CollisionShape3D.new()
+		cs.shape = box
+		# Orthonormalised: a scaled collision shape is a Godot warning and a
+		# source of subtle physics error, and tiles carry the SNUG overscale.
+		var basis := at.basis.orthonormalized()
+		cs.transform = Transform3D(basis, at.origin + lift)
+		body.add_child(cs)
+	return body
+
+
 ## Decoration with no collision at all.
 static func prop(piece: String) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

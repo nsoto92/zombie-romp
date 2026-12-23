@@ -267,6 +267,17 @@ The state machine has always had a wind-up, but it lived entirely in the animati
 A zombie now washes **hazard red** as it commits, brightening as the strike approaches, so the tell carries its own timing rather than merely announcing itself.
 Red because that is the one colour in this game that means you are about to be hurt.
 
+### What is solid, and what is not
+
+Anything that looks solid is solid.
+A railing you can walk through is worse than no railing: it reads as a barrier and then lies about it, at the one edge where falling actually matters.
+
+- The **pit railing** blocks, so it protects, and the gap left in it is the deliberate way across. It is only 0.4 high, so a jump still clears it on purpose.
+- **Trees** stop you at their trunk rather than at the full span of their canopy. Being blocked by a branch half a metre over your head is maddening.
+- **Ground cover does not block.** A six-year-old stopped dead by an invisible flower is worse than one running straight over it.
+
+`Kit.solid_field` builds these from the same placements as the visible tiles, so collision and mesh cannot drift apart.
+
 ### The kit, and why the level is generated
 
 The Kenney kit ships GLB, which Godot imports natively, so there is no Blender step here at all.
