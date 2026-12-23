@@ -20,6 +20,7 @@ actions transfer by direct assignment.
 """
 
 import argparse
+import json
 import os
 import sys
 
@@ -127,6 +128,16 @@ def horizontal_axes(armature, root):
     carrying travel. The remaining axis is the character's rise and must
     survive, or a jump animation stops leaving the ground.
     """
+    # Detach the action first. With one assigned, the depsgraph re-evaluates
+    # pose.bones[root].location straight back to its keyframed value on every
+    # view_layer.update(), so each nudge below measures exactly zero and the
+    # function reports that nothing is horizontal. That failed silently: the
+    # clip converted fine and simply kept all of its root motion.
+    anim = armature.animation_data
+    restore_action = anim.action if anim else None
+    if anim:
+        anim.action = None
+
     pb = armature.pose.bones[root]
     saved = pb.location.copy()
     pb.location = (0.0, 0.0, 0.0)
@@ -143,6 +154,8 @@ def horizontal_axes(armature, root):
             out.append(axis)
 
     pb.location = saved
+    if anim:
+        anim.action = restore_action
     bpy.context.view_layer.update()
     return out
 
@@ -204,6 +217,7 @@ def main():
         armature.animation_data_create()
 
     kept = []
+    stride = {}
     for spec in args.anim:
         if "=" not in spec:
             raise SystemExit("[mixamo] --anim wants name=path, got %r" % spec)
@@ -224,17 +238,31 @@ def main():
         travel = 0.0
         if root:
             source.animation_data.action = action
-            travel = strip_root_motion(
-                source, action, root, horizontal_axes(source, root))
+            axes = horizontal_axes(source, root)
+            curves = [fc.array_index for fc in fcurves_of(source, action)
+                      if fc.data_path.endswith(".location") and root in fc.data_path]
+            log("  root='%s' horizontal_axes=%s root_location_curves=%s"
+                % (root, axes, sorted(curves)))
+            travel = strip_root_motion(source, action, root, axes)
 
         # Read the scale BEFORE deleting the object. Touching it afterwards
         # raises "StructRNA of type Object has been removed", because the
         # Python handle outlives the datablock it points at.
         unit = abs(source.scale[0]) or 1.0
 
+        frames = action.frame_range[1] - action.frame_range[0]
+        seconds = frames / bpy.context.scene.render.fps if frames else 0.0
         kept.append(action)
         delete(added)
         travel_world = travel * unit
+        # The stride we just removed IS the clip's natural ground speed, which
+        # is what a playback rate has to match for the legs not to skate. It is
+        # only knowable here, so it is written out rather than guessed later.
+        stride[name] = {
+            "seconds": round(seconds, 4),
+            "travel_m": round(travel_world, 4),
+            "speed_mps": round(travel_world / seconds, 4) if seconds > 0.0 else 0.0,
+        }
         if travel_world > 0.01:
             log("clip '%s' from %s, stripped %.2fm of root motion"
                 % (name, os.path.basename(path), travel_world))
@@ -268,6 +296,17 @@ def main():
         export_apply=True,
     )
     log("wrote %s with %d clip(s): %s" % (args.out, len(kept), ", ".join(a.name for a in kept)))
+
+    sidecar = os.path.splitext(args.out)[0] + ".stride.json"
+    with open(sidecar, "w") as fh:
+        json.dump(stride, fh, indent=2, sort_keys=True)
+        fh.write("\n")
+    log("wrote %s" % sidecar)
+    for name in sorted(stride):
+        d = stride[name]
+        if d["speed_mps"] > 0.05:
+            log("  %-8s %.2fs, %.2fm stride, natural %.2f m/s"
+                % (name, d["seconds"], d["travel_m"], d["speed_mps"]))
 
 
 main()

@@ -108,10 +108,17 @@ func _run() -> void:
 	_check("a committed zombie stops moving and cannot follow",
 		moved < 0.05, "drifted %.3f units" % moved)
 
-	# ---- 6. the wind-up is visibly different from idle ----
-	var tell: Vector3 = committed.mesh_root.scale
-	_check("the wind-up visibly deforms the zombie",
-		absf(tell.y - 1.0) > 0.05, "mesh scale=%v" % tell)
+	# ---- 6. the wind-up drives the attack animation ----
+	# The old assertion here watched mesh_root.scale, because the tell was a
+	# placeholder capsule squash. The tell is now the attack clip itself, so
+	# what matters is that the animator is asked for it while winding up.
+	_check("the wind-up plays the attack animation",
+		committed.animator.current == CharacterAnimator.ATTACK,
+		"animator branch is '%s'" % committed.animator.current)
+	_check("the attack clip is time-scaled to fit the commit cycle",
+		committed.animator.tree != null and absf(float(committed.animator.tree.get(
+			"parameters/%s/scale" % CharacterAnimator.ATTACK)) - 1.0) > 0.01,
+		"an unscaled clip would still be winding up after the strike landed")
 
 	# ---- 7. it recovers back to chasing ----
 	# The player stays far away for this one. Moved back into range, the zombie

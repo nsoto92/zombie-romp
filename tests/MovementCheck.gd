@@ -181,6 +181,45 @@ func _run() -> void:
 		"state=%s" % CharacterAnim.state_name(p.anim_state))
 	p.set_physics_process(false)
 
+	# ---- animation wiring ----
+	# The art is real now, so these assert the graph actually got built rather
+	# than that the scene merely loads.
+	_check("player built an animation tree", p.animator.tree != null)
+	var stride := CharacterAnimator.read_stride(
+		"res://assets/models/player/player.stride.json")
+	_check("stride data was measured for walk and run",
+		stride.has("walk") and stride.has("run")
+			and float(stride["walk"]) > 0.5 and float(stride["run"]) > float(stride["walk"]),
+		"stride=%s" % str(stride))
+
+	# A blend space calibrated in metres per second is the whole reason the feet
+	# match the ground. If its top point were not the run clip's own speed, the
+	# clip would be stretched instead of blended and the legs would skate.
+	var bt: AnimationNodeBlendTree = p.animator.tree.tree_root
+	var ground: AnimationNodeBlendSpace1D = bt.get_node(CharacterAnimator.GROUND)
+	_check("ground blend space is calibrated to the run clip's own speed",
+		absf(ground.max_space - float(stride["run"])) < 0.01,
+		"max_space=%.2f run=%.2f" % [ground.max_space, float(stride["run"])])
+	_check("ground blend space has a point per locomotion clip",
+		ground.get_blend_point_count() == 3,
+		"points=%d" % ground.get_blend_point_count())
+
+	# glTF has no loop flag, so without this the character freezes mid-step.
+	var model := p.get_node_or_null(^"MeshRoot/Model")
+	var aps := model.find_children("*", "AnimationPlayer", true, false) if model else []
+	_check("the model carries an AnimationPlayer", not aps.is_empty())
+	if not aps.is_empty():
+		var ap: AnimationPlayer = aps[0]
+		var looped := true
+		for clip in ["idle", "walk", "run"]:
+			if not ap.has_animation(clip) or \
+					ap.get_animation(clip).loop_mode == Animation.LOOP_NONE:
+				looped = false
+		_check("idle, walk and run are marked looping", looped)
+		_check("one-shot clips are left unlooped",
+			ap.has_animation("attack")
+				and ap.get_animation("attack").loop_mode == Animation.LOOP_NONE)
+
 	# ---- platform reachability ----
 	# A platform that needs more than this fraction of a maximum-height jump is
 	# not forgiving enough for a six-year-old, who will not hit the apex or the

@@ -12,3 +12,16 @@ build/
 # If Android signing or a keystore is ever added, move those values into
 # a local override and reconsider.
 assets/models/_pipecheck/
+
+# Textures Godot extracts from the embedded glb at import time. The glb carries
+# them, Godot recreates these on any clean checkout, and they are 19 MB. Derived
+# data, not sources. Godot's own extraction setting lives in the auto-generated
+# .import file, which is not ours to edit.
+assets/models/player/player_*.png
+assets/models/player/player_*.jpg
+assets/models/player/player_*.png.import
+assets/models/player/player_*.jpg.import
+assets/models/zombie/zombie_*.png
+assets/models/zombie/zombie_*.jpg
+assets/models/zombie/zombie_*.png.import
+assets/models/zombie/zombie_*.jpg.import

@@ -42,6 +42,10 @@ signal windup_started
 
 ## Read by tests and by the tuning overlay. Not for gameplay branching.
 var state: State = State.CHASE
+var animator := CharacterAnimator.new()
+
+## glTF carries no loop flag, so Godot imports every clip as one-shot.
+const _LOOPING: PackedStringArray = ["idle", "walk"]
 
 var _player: Node3D
 var _repath := 0.0
@@ -52,6 +56,25 @@ var _dying := false
 func _ready() -> void:
 	add_to_group(&"zombies")
 	_player = get_tree().get_first_node_in_group(&"player")
+	_setup_animation()
+
+
+## Silent when the model is absent, so the scene still runs with no art.
+func _setup_animation() -> void:
+	var model := get_node_or_null(^"MeshRoot/Model")
+	if model == null:
+		return
+	var players := model.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		return
+	var ap: AnimationPlayer = players[0]
+	CharacterAnimator.apply_loops(ap, _LOOPING)
+	var stride := CharacterAnimator.read_stride(
+		"res://assets/models/zombie/zombie.stride.json")
+	# The attack clip is time-scaled to the whole commit cycle, so the
+	# visible wind-up finishes exactly as the strike lands.
+	add_child(animator.build(ap, ["idle", "walk"], stride, "attack", {},
+		windup_time + strike_time + recover_time))
 
 
 func _physics_process(delta: float) -> void:
@@ -83,7 +106,7 @@ func _physics_process(delta: float) -> void:
 			if _timer <= 0.0:
 				state = State.CHASE
 
-	_update_tell()
+	_update_anim()
 	move_and_slide()
 
 
@@ -146,21 +169,15 @@ func _enter_strike() -> void:
 		struck.emit()
 
 
-## Placeholder visual tell: the zombie coils down during the wind-up and
-## snaps tall on the strike. Crude on a capsule, but it reads, and the
-## TIMING is what matters - that survives when a real rig replaces this.
-func _update_tell() -> void:
-	var s := Vector3.ONE
-	match state:
-		State.WINDUP:
-			var t: float = 1.0 - clampf(_timer / maxf(windup_time, 0.001), 0.0, 1.0)
-			s = Vector3(1.0 + 0.25 * t, 1.0 - 0.3 * t, 1.0 + 0.25 * t)
-		State.STRIKE:
-			s = Vector3(0.85, 1.25, 0.85)
-		State.RECOVER:
-			var r: float = clampf(_timer / maxf(recover_time, 0.001), 0.0, 1.0)
-			s = Vector3.ONE.lerp(Vector3(0.9, 1.1, 0.9), r)
-	mesh_root.scale = mesh_root.scale.lerp(s, 0.35)
+## The attack animation IS the telegraph now.
+##
+## This replaces a placeholder that squashed the capsule's scale during the
+## wind-up. That was only ever a stand-in for a readable pose, and the timing it
+## was standing in for is preserved: the clip is time-scaled to the commit
+## cycle, so the tell still completes as the strike lands.
+func _update_anim() -> void:
+	animator.update(Vector2(velocity.x, velocity.z).length(), is_on_floor(),
+		velocity.y, state != State.CHASE)
 
 
 ## Called by the player's AttackArea.

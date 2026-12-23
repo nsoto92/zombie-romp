@@ -219,27 +219,40 @@ Built and covered by tests:
 - [x] Zombie attack cycle: chase, visible wind-up, strike, recover, replacing damage-on-contact
 - [x] Fixed the zombie's inverted facing, the same bug the player had
 
+Done:
+
+- [x] Rigged player and zombie imported from Mixamo, converted, and driving real animation
+- [x] `AnimationTree` built in code and driven from movement, with a blend space calibrated in metres per second
+- [x] Capsule meshes replaced, scaled to match their collision capsules
+- [x] The zombie's placeholder scale-squash tell replaced by its actual attack clip, time-scaled to the commit cycle
+
 Also built, ahead of the art landing:
 
 - [x] `tools/mixamo_to_gltf.py`, which merges a Mixamo rig plus its animation-only FBX files into one `.glb` whose AnimationPlayer holds every clip under a name we chose
 - [x] `tools/check_pipeline.sh`, which proves that path works end to end against a synthetic rig, with no Mixamo download and no login
 - [x] `assets/models/README.md`, the exact download list: which clips, which settings, what to name them
 
-Blocked on assets:
+Still open:
 
-- [ ] **Download the rigs from Mixamo by hand.** It needs an Adobe sign-in. See `assets/models/README.md` for exactly what to get.
-- [ ] Run the converter over them, which is one command once the files are in place
-- [ ] Build the `AnimationTree` state machine, driven from `CharacterAnim.State`
-- [ ] Replace the player and zombie capsule meshes, and replace the placeholder wind-up tell with a real animation
+- [ ] The zombie's `stagger` clip is downloaded and converted but unused. The poof is instant by design, so using it means deciding whether a bonk should delay the kill feedback.
+- [ ] Animation has only been verified headlessly and by measurement. Nobody has watched it move yet.
 
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
 The second half of that is done. The first half needs a rig.
 
-### Why there is no AnimationTree yet
+### Why the AnimationTree is built in code
 
-An `AnimationTree` configured against clips that do not exist is dead weight that errors on load.
-So the state contract is defined first, as a pure function with no scene dependencies, and tested exhaustively.
-When a rig lands, the tree is driven from `CharacterAnim.State` and the selection logic does not change.
+It is constructed in `scripts/CharacterAnimator.gd`, not authored in the `.tscn`.
+A hand-written `AnimationNodeBlendTree` is a large block of opaque sub-resources and node wiring that cannot be reviewed or tested.
+Built in code it is ordinary logic with ordinary coverage, and `tests/MovementCheck.tscn` asserts the graph that actually got built.
+
+### Why locomotion is a blend space, not a playback multiplier
+
+Each ground clip is placed on a `BlendSpace1D` at its **own** natural speed, taken from the `.stride.json` the converter measures while stripping root motion.
+Driving that blend with real speed in metres per second makes the feet match the ground by construction: at walk's 1.30 m/s the walk clip plays at 1.0, at run's 4.62 m/s the run clip plays at 1.0, and in between the two crossfade.
+
+The obvious alternative, one clip plus a speed multiplier, was tried and rejected by arithmetic.
+The walk band runs from 0.15 to 0.75 of `max_speed`, which is 1.05 to 5.25 m/s against a clip authored at 1.30 m/s, so the top of that band needs 4x playback and the legs skate badly.
 
 ### Bone-map retargeting turned out to be unnecessary
 

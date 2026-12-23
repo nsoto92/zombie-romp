@@ -132,6 +132,14 @@ These cost real time to find. Do not rediscover them.
 - **Mixamo needs no bone-map retargeting.**
   Retargeting moves animation between different skeletons; every Mixamo character shares `mixamorig:` bone names, so actions transfer by direct assignment.
   The roadmap originally budgeted this as the hardest step in the pipeline. It only returns if a Mixamo animation is put on a non-Mixamo rig.
+- **A scripted edit indented with spaces silently does nothing to a tab-indented file.**
+  Every script here is run through `unexpand -t 4`, so a Python `str.replace` written with four spaces matches nothing, reports nothing, and leaves the file as it was.
+  This cost four separate edits in one session, including one that left `CharacterAnimator.current` never assigned while the transition itself worked, so the behaviour was right and only the field a test read was stale.
+  **Replace by line index after matching on `line.strip()`, and `grep` for the new text immediately.** Never trust a scripted edit that printed nothing.
+- **Godot 4.8 `add_blend_point` takes `(node, pos, at_index, name)`.**
+  Omitting the name is a deprecation warning per point, which buried real output. Check a signature with `ClassDB.class_get_method_list` rather than guessing it.
+- **glTF carries no loop flag**, so Godot imports every clip as one-shot and `idle`, `walk`, `run` and `fall` freeze at their last frame.
+  `CharacterAnimator.apply_loops()` marks them at load. The `.import` files are auto-generated, so they are not the place to fix this.
 - **Do not build an AnimationTree before the clips exist.**
   One configured against missing animations errors on load and has to be rebuilt anyway.
   `scripts/CharacterAnim.gd` holds the state contract as a pure static function instead, so it is testable with no scene and the tree can be driven from it later without touching the selection rule.
@@ -262,7 +270,14 @@ The mechanics are built. What remains is tuning, and all of it is blocked on one
 - Verify the 0.2 deadzone against real resting drift.
 - Observe him playing and record where he fights the controls.
 
-### Phase 2, character and animation, behaviour done
+### Phase 2, character and animation, done
+
+Remaining threads, none blocking:
+
+- The zombie's `stagger` clip is converted but unused; the poof is instant by design.
+- Nobody has watched the animation play. Measurement says the feet match the ground; eyes have not confirmed it.
+
+### Superseded notes from when Phase 2 was behaviour-only
 
 - **Download rigged characters from Mixamo by hand.** It requires an Adobe sign-in, so an agent cannot fetch them.
   The exact list, settings and file names are in `assets/models/README.md`. The user chose this route over browser automation on 2026-12-22.

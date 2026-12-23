@@ -70,6 +70,11 @@ var input := PlayerInput.new(-1)
 var did_long_jump := false
 var camera_recentering := false
 var anim_state: CharacterAnim.State = CharacterAnim.State.IDLE
+var animator := CharacterAnimator.new()
+
+## glTF carries no loop flag, so Godot imports every clip as one-shot and these
+## have to be marked by hand or the character freezes at the end of a step.
+const _LOOPING: PackedStringArray = ["idle", "walk", "run", "fall"]
 
 var _coyote := 0.0
 var _buffer := 0.0
@@ -82,6 +87,7 @@ func _ready() -> void:
 	GameState.set_checkpoint(global_transform)
 	GameState.player_died.connect(_on_died)
 	GameState.player_respawned.connect(_on_respawned)
+	_setup_animation()
 
 
 func _physics_process(delta: float) -> void:
@@ -99,12 +105,33 @@ func planar_speed() -> float:
 
 
 ## Resolved after move_and_slide(), so is_on_floor() reflects this frame.
+## Builds the animation graph from the imported model. Silent if the model is
+## absent so the scene still runs with no art, which is what the headless
+## movement tests rely on.
+func _setup_animation() -> void:
+	var model := get_node_or_null(^"MeshRoot/Model")
+	if model == null:
+		return
+	var players := model.find_children("*", "AnimationPlayer", true, false)
+	if players.is_empty():
+		return
+	var ap: AnimationPlayer = players[0]
+	CharacterAnimator.apply_loops(ap, _LOOPING)
+	var stride := CharacterAnimator.read_stride(
+		"res://assets/models/player/player.stride.json")
+	add_child(animator.build(ap, ["idle", "walk", "run"], stride, "attack",
+		{"up": "jump", "down": "fall"}))
+
+
 func _update_anim_state() -> void:
 	anim_state = CharacterAnim.select(
 		planar_speed() / maxf(max_speed, 0.001),
 		is_on_floor(),
 		velocity.y,
 		_cooldown_timer > attack_cooldown - _ATTACK_ANIM_TIME)
+	# Real metres per second, which is what the blend space is calibrated in.
+	animator.update(planar_speed(), is_on_floor(), velocity.y,
+		anim_state == CharacterAnim.State.ATTACK)
 
 
 ## How long the attack pose reads for after a swing. Shorter than the cooldown,
