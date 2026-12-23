@@ -381,6 +381,61 @@ func _run() -> void:
 			report.contains("cam recenter") and report.contains("speed") and report.contains("INPUT"),
 			"report=%s" % report.substr(0, 80))
 
+	# ---- the marker that shows where you will land ----
+	# The directional shadow lands off to the side and the character covers it
+	# at the top of a jump, so it cannot be used to judge a landing.
+	var shape_low := LandingShadow.profile(0.0)
+	var shape_high := LandingShadow.profile(LandingShadow.MAX_HEIGHT)
+	_check("the marker spreads with height", shape_high.x > shape_low.x,
+		"%.2f vs %.2f" % [shape_high.x, shape_low.x])
+	_check("the marker fades with height", shape_high.y < shape_low.y,
+		"%.2f vs %.2f" % [shape_high.y, shape_low.y])
+	_check("the marker never fades out entirely", shape_high.y > 0.15,
+		"opacity %.2f at full height" % shape_high.y)
+
+	# follow() is driven directly, because this suite turns _physics_process off
+	# for determinism and so the marker would otherwise never update. Reading
+	# p.height_above_ground here instead returns a stale value from the one frame
+	# that ran before it was disabled, which looks like a wrong measurement
+	# rather than a test that measured nothing.
+
+	# Standing on the floor.
+	var standing: float = p.landing.follow(
+		p.get_world_3d(), Vector3(0, 0.0, 0), p.get_rid())
+	_check("the marker is visible while standing", p.landing.decal.visible)
+	_check("standing reads as no height", absf(standing) < 0.2, "%.2fm" % standing)
+
+	# Held above a staircase tread: it has to find the TREAD, not the floor
+	# 0.9m below it, or it would promise a landing that is not there.
+	var over_step: float = p.landing.follow(
+		p.get_world_3d(), Vector3(11, 5.0, 4), p.get_rid())
+	_check("the marker finds the step below, not the distant floor",
+		absf(over_step - 4.1) < 0.3,
+		"%.2fm above, expected about 4.1" % over_step)
+	# The real invariant is that the projection box STRADDLES the surface.
+	# Asserting a fixed offset instead just re-encodes whatever the offset
+	# happened to be, and a box resting its lower face exactly on the ground
+	# is the bug that stopped the marker drawing at all.
+	var step_top := 0.9
+	var box_lo: float = (p.landing.decal.global_position.y
+		- p.landing.decal.size.y * 0.5)
+	var box_hi: float = (p.landing.decal.global_position.y
+		+ p.landing.decal.size.y * 0.5)
+	_check("the marker's box straddles the step it is drawn on",
+		box_lo < step_top - 0.1 and box_hi > step_top + 0.1,
+		"box spans %.2f to %.2f, step top is %.2f" % [box_lo, box_hi, step_top])
+
+	# Out over the long-jump gap there is still floor underneath, but off the
+	# edge of the world there is nothing, and the marker has to admit that.
+	var over_void: float = p.landing.follow(
+		p.get_world_3d(), Vector3(0, 2.0, 400), p.get_rid())
+	_check("the marker hides where there is no ground at all",
+		over_void < 0.0 and not p.landing.decal.visible, "%.2fm" % over_void)
+
+	# It must not paint itself onto the characters.
+	_check("the marker only projects onto the world",
+		p.landing.decal.cull_mask == 1, "mask %d" % p.landing.decal.cull_mask)
+
 	print("")
 	if failures.is_empty():
 		print("All checks passed.")

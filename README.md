@@ -244,6 +244,30 @@ Still open:
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
 The second half of that is done. The first half needs a rig.
 
+### How you know where you will land
+
+The sun casts a real shadow, but a slanted shadow is useless for judging a landing: it falls away to one side, and at the top of a jump the character covers it.
+So there is a second marker, projected straight down onto whatever is below, and that is the one you actually aim with.
+
+It is a `Decal` rather than a flat quad, so it follows stair treads and ledges instead of clipping through them.
+
+The marker spreads as you rise but barely fades, which is a deliberate break from how a real soft shadow behaves.
+The first version copied the physics and faded it out with height, which made it almost invisible at the top of a jump: exactly the moment when it is the only thing telling you where you are going to come down.
+
+### How the world tells you where to go
+
+Colour means one thing everywhere, because a colour only informs if it is consistent.
+Gold is the only gold and always means go here.
+Red is the only red and always means this will hurt.
+The floor is the darkest, least saturated thing in view, and anything you can climb onto is lighter and warmer than the floor it sits on, so a ledge separates by value before any shadow or outline helps.
+
+Themed areas are expected to re-tint ground and platform freely.
+What they must not do is break that lighter-than-the-floor relationship, or spend gold and red on decoration.
+`WorldCheck` asserts the relationships rather than the specific colours, for exactly this reason.
+
+The checkpoint used to be an `Area3D` with no mesh at all, so the one thing in the level that **is** "where you are meant to go" was invisible.
+It now has a ring on the ground and a tall beam that can be seen from anywhere in the level, gold and gently pulsing while it is still a target, calm green and still once it is yours.
+
 ### How a hit tells you it landed
 
 Two things used to make a connecting swing read as nothing happening at all.
@@ -312,8 +336,12 @@ Once committed the zombie stops moving and cannot re-aim, which makes backing aw
 
 - [ ] Bring in a Kenney CC0 environment kit and set up the material pipeline
 - [ ] Replace the grey 40x40 plane with real geometry: ledges, ramps, a few heights
-- [ ] Lighting and sky that make depth readable, with shadows that show where you will land
-- [ ] Visual language for danger versus safe versus goal, consistent everywhere
+- [x] Lighting and sky that make depth readable, with shadows that show where you will land
+- [x] Visual language for danger versus safe versus goal, consistent everywhere
+
+**The Kenney kit has to be downloaded by hand.**
+Their pages are served with `robots: noai` and `tdm-reservation: 1`, an explicit opt-out from automated collection, and the download itself goes through a scripted endpoint that refuses a plain request.
+The assets are CC0 and free to use; it is the automated fetching they have asked people not to do, so that step is a manual one like Mixamo was.
 
 **Done when:** he can tell where he is meant to go without being told.
 
