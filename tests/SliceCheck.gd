@@ -109,6 +109,43 @@ func _run() -> void:
 		player.global_position.distance_to(Vector3(3, 1, 3)) < 0.01,
 		"pos=%v" % player.global_position)
 
+	# ---- zombie respawn, for playtesting ----
+	# Three zombies, each gone for good, meant restarting the game to try the
+	# combat again.
+	var zs: Node3D = level.get_node("Zombies")
+	# The ORIGINAL set, not whatever is alive now: earlier checks in this file
+	# add zombies of their own, and respawn deliberately restores the level's
+	# own spawns rather than anything added since.
+	var started: int = level._spawns.size()
+	for z in zs.get_children():
+		if z.has_method(&"bonk"):
+			z.bonk()
+	await get_tree().create_timer(0.9).timeout
+	_check("bonking every zombie empties the level",
+		zs.get_child_count() == 0, "%d left" % zs.get_child_count())
+
+	level.respawn_zombies()
+	await get_tree().process_frame
+	var back := 0
+	for z in zs.get_children():
+		if z.has_method(&"bonk"):
+			back += 1
+	_check("respawn restores the original set, all bonkable",
+		back == started, "%d of %d" % [back, started])
+
+	# Respawning mid-death is the awkward case: a bonked zombie is sitting in
+	# an await waiting on its poof before freeing itself, so the respawn frees
+	# it out from under a pending coroutine.
+	zs.get_child(0).bonk()
+	level.respawn_zombies()
+	await get_tree().create_timer(1.0).timeout
+	var after_death := 0
+	for z in zs.get_children():
+		if z.has_method(&"bonk"):
+			after_death += 1
+	_check("respawning while one is still dying is safe",
+		after_death == started, "%d of %d" % [after_death, started])
+
 	print("")
 	if failures.is_empty():
 		print("All checks passed.")

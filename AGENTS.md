@@ -226,6 +226,12 @@ Last updated: 2026-12-22
 
 ## Accomplished
 
+- **2026-12-23 - Added a debug zombie respawn, F5 or RB.**
+  `TestLevel.respawn_zombies()` captures each zombie's transform at `_ready` and restores that original set, so the three can be fought repeatedly without restarting the game.
+  Gated on `OS.is_debug_build()`, so the exported build ignores it.
+  It restores the level's OWN spawns, not whatever is alive, which matters because `SliceCheck` adds zombies of its own earlier in the same run.
+  Covered including the awkward case: respawning while a bonked zombie is still sitting in the `await` on its poof, which frees it out from under a pending coroutine.
+
 - **2026-12-21 - Windows build.**
   Export templates 4.8.stable installed after verifying the 1.26 GB archive byte count and zip integrity, and that its `version.txt` matched the target directory.
   `export/windows/ZombieRomp.exe` builds as a single self-contained file, confirmed as `PE32+ executable (GUI) x86-64, for MS Windows`.

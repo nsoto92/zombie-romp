@@ -92,6 +92,11 @@ godot --headless --path . --export-release "Windows Desktop" export/windows/Zomb
 | Attack | J | X |
 | Recenter camera | R | LB |
 | Tuning overlay | F3 | Back |
+| Respawn zombies | F5 | RB |
+
+**Respawn zombies is debug builds only.** Three zombies, each defeated for good, meant restarting the game to try the combat again.
+It restores the level's original spawns and touches nothing else, so hearts and the checkpoint are left alone.
+The exported Windows build will not respond to it, so a stray shoulder button cannot summon zombies mid-game.
 
 Keyboard cannot produce partial stick deflection, so **movement and camera feel cannot be judged from it**.
 Plug an Xbox controller into the Mac over USB before tuning any movement value.
