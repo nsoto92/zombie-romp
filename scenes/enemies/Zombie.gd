@@ -49,6 +49,8 @@ signal windup_started
 ## A brief white wash over the model. Asset independent, so it survives any
 ## future change of character.
 @export var flash_time := 0.12
+## How strongly the wind-up tell glows at the moment of the strike.
+@export var tell_strength := 0.55
 
 @onready var agent: NavigationAgent3D = $NavigationAgent3D
 @onready var mesh_root: Node3D = $MeshRoot
@@ -111,7 +113,8 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, knockback_drag * delta)
 		velocity.z = move_toward(velocity.z, 0.0, knockback_drag * delta)
 		_hit_timer = maxf(0.0, _hit_timer - delta)
-		_flash(clampf(_hit_timer - (hit_reaction_time - flash_time), 0.0, flash_time)
+		_wash(Color.WHITE,
+			clampf(_hit_timer - (hit_reaction_time - flash_time), 0.0, flash_time)
 			/ maxf(flash_time, 0.001))
 		_update_anim()
 		move_and_slide()
@@ -121,6 +124,8 @@ func _physics_process(delta: float) -> void:
 
 	if _player == null:
 		_player = get_tree().get_first_node_in_group(&"player")
+
+	_update_tell()
 
 	match state:
 		State.CHASE:
@@ -144,6 +149,28 @@ func _physics_process(delta: float) -> void:
 
 	_update_anim()
 	move_and_slide()
+
+
+## The wind-up, made visible.
+##
+## The state machine has always had a telegraph, but it lived entirely in the
+## animation: if he was not already watching that particular zombie he had no
+## way of knowing one was about to swing. The wash brightens as the strike
+## approaches, so the tell carries its own TIMING rather than just announcing
+## itself, and it is hazard red because that is the one colour in this game
+## that means you are about to be hurt.
+func _update_tell() -> void:
+	if _dying:
+		return
+	match state:
+		State.WINDUP:
+			var charged: float = 1.0 - clampf(_timer / maxf(windup_time, 0.001),
+				0.0, 1.0)
+			_wash(Palette.HAZARD, lerpf(0.10, tell_strength, charged))
+		State.STRIKE:
+			_wash(Palette.HAZARD, tell_strength)
+		_:
+			_wash(Palette.HAZARD, 0.0)
 
 
 func planar_distance_to_player() -> float:
@@ -210,7 +237,7 @@ func _enter_strike() -> void:
 	state = State.STRIKE
 	_timer = strike_time
 	if planar_distance_to_player() <= strike_reach:
-		GameState.take_damage(damage)
+		GameState.take_damage(damage, global_position)
 		struck.emit()
 
 
@@ -225,16 +252,16 @@ func _update_anim() -> void:
 		velocity.y, state != State.CHASE, -1.0, _dying)
 
 
-## White wash over every mesh of the model, 0 to 1. Uses material_overlay so
-## the model's own materials are untouched and nothing needs unwinding.
-func _flash(amount: float) -> void:
+## A coloured wash over every mesh of the model, 0 to 1. Uses material_overlay
+## so the model's own materials are untouched and nothing needs unwinding.
+func _wash(tint: Color, amount: float) -> void:
 	if _meshes.is_empty():
 		return
 	if amount <= 0.001:
 		for m in _meshes:
 			m.material_overlay = null
 		return
-	_flash_mat.albedo_color = Color(1.0, 1.0, 1.0, amount)
+	_flash_mat.albedo_color = Color(tint.r, tint.g, tint.b, amount)
 	for m in _meshes:
 		m.material_overlay = _flash_mat
 
@@ -264,7 +291,7 @@ func bonk(from := Vector3.INF) -> void:
 	await get_tree().create_timer(hit_reaction_time).timeout
 	if not is_instance_valid(self):
 		return
-	_flash(0.0)
+	_wash(Color.WHITE, 0.0)
 	mesh_root.hide()
 	poof.emitting = true
 	await get_tree().create_timer(poof.lifetime + 0.1).timeout

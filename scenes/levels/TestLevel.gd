@@ -99,10 +99,7 @@ func _rect(x0: int, x1: int, z0: int, z1: int, top: float,
 		for z in range(z0, z1, step):
 			if skip.has_area() and skip.has_point(Vector2i(x, z)):
 				continue
-			var basis := Basis()
-			if spin:
-				basis = basis.rotated(Vector3.UP,
-					_rng.randi_range(0, 3) * PI * 0.5)
+			var basis := Kit.tile_basis(_rng.randi_range(0, 3) if spin else 0)
 			out.append(Transform3D(basis,
 				Vector3(x + half, top - height, z + half)))
 	return out
@@ -123,7 +120,7 @@ func _platform(world: Node3D, x0: int, x1: int, z0: int, z1: int,
 		for x in range(x0, x1, step):
 			for z in range(z0, z1, step):
 				if x == x0 or x + step >= x1 or z == z0 or z + step >= z1:
-					faces.append(Transform3D(Basis(), Vector3(
+					faces.append(Transform3D(Kit.tile_basis(), Vector3(
 						x + step * 0.5, level - Kit.BLOCK, z + step * 0.5)))
 		level -= Kit.BLOCK
 	world.add_child(Kit.tiles("block-grass-large", faces))
