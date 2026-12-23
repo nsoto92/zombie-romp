@@ -57,7 +57,14 @@ extends CharacterBody3D
 @export var camera_recenter_epsilon := 0.02
 
 @export_group("Combat")
-@export var attack_cooldown := 0.4
+## Also the length of the swing, which is time-scaled to fit it exactly.
+## The clip runs 1.33s, so this is about 2x compression. Raised from the
+## original 0.4, where the same clip would have been crushed to 3.3x and
+## read as a twitch rather than a swing.
+##
+## This is the knob to turn if the swing looks too fast or too sluggish:
+## the animation follows it automatically, no re-export needed.
+@export var attack_cooldown := 0.65
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
@@ -119,8 +126,13 @@ func _setup_animation() -> void:
 	CharacterAnimator.apply_loops(ap, _LOOPING)
 	var stride := CharacterAnimator.read_stride(
 		"res://assets/models/player/player.stride.json")
+	# The attack clip is time-scaled to the cooldown so a swing always reads as
+	# a whole swing. Left unscaled it ran its full length against a window that
+	# only held the state for 0.22s, so the animation cut back to running partway
+	# the wind-up and the hit was never visible. The zombie looked right only
+	# because its clip was scaled this way from the start.
 	add_child(animator.build(ap, ["idle", "walk", "run"], stride, "attack",
-		{"up": "jump", "down": "fall"}))
+		{"up": "jump", "down": "fall"}, attack_cooldown))
 
 
 func _update_anim_state() -> void:
@@ -128,15 +140,12 @@ func _update_anim_state() -> void:
 		planar_speed() / maxf(max_speed, 0.001),
 		is_on_floor(),
 		velocity.y,
-		_cooldown_timer > attack_cooldown - _ATTACK_ANIM_TIME)
+		_cooldown_timer > 0.0)
 	# Real metres per second, which is what the blend space is calibrated in.
 	animator.update(planar_speed(), is_on_floor(), velocity.y,
 		anim_state == CharacterAnim.State.ATTACK)
 
 
-## How long the attack pose reads for after a swing. Shorter than the cooldown,
-## so the character is not locked in an attack pose while already able to move.
-const _ATTACK_ANIM_TIME := 0.22
 
 
 func _update_camera(delta: float) -> void:
@@ -164,12 +173,17 @@ func _update_camera(delta: float) -> void:
 ## old automatic assist spin forever, because the character's facing follows a
 ## travel direction that is itself camera-relative.
 ##
-## mesh_root and camera_pivot share a yaw convention: for a direction d, both
-## use atan2(-d.x, -d.z), since a Godot node's forward is its -Z. So the
-## character's facing yaw is already the yaw the camera wants.
+## Both yaws map the same way: at yaw t the camera sits at (sin t, 0, cos t)
+## from the pivot, and the model's forward is (sin t, 0, cos t). Both measured,
+## not assumed. Behind the character is therefore facing + PI.
+##
+## These used to be set equal, which looked right only because the facing was
+## itself inverted by half a turn. The two errors cancelled, so the camera
+## landed correctly while the character ran backwards. Fixing either alone
+## breaks the other.
 func _begin_recenter() -> void:
 	camera_recentering = true
-	_recenter_target = mesh_root.rotation.y
+	_recenter_target = mesh_root.rotation.y + PI
 
 
 func _advance_recenter(delta: float) -> void:
@@ -243,10 +257,11 @@ func _update_movement(delta: float) -> void:
 
 	if wish.length_squared() > 0.001:
 		planar = planar.move_toward(wish, accel * delta)
-		# Godot meshes face -Z, so facing direction d is atan2(-d.x, -d.z).
-		# Using atan2(d.x, d.z) here would run the character backwards once a
-		# real model replaces the symmetric placeholder capsule.
-		var target_yaw := atan2(-direction.x, -direction.z)
+		# These Mixamo models face +Z, measured from the skeleton (shoulder to
+		# shoulder gives right, up x right gives forward). Aligning a +Z forward
+		# with d is atan2(d.x, d.z). The negated form ran the character backwards,
+		# which a symmetric capsule hid completely.
+		var target_yaw := atan2(direction.x, direction.z)
 		mesh_root.rotation.y = lerp_angle(mesh_root.rotation.y, target_yaw, turn_speed * delta)
 	elif is_on_floor():
 		planar = planar.move_toward(Vector3.ZERO, friction * delta)

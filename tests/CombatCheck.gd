@@ -131,6 +131,24 @@ func _run() -> void:
 	committed.free()
 	await get_tree().process_frame
 
+	# ---- 7b. the zombie faces the way it walks ----
+	# The player had the same inverted facing and a symmetric capsule hid it on
+	# both. Measured from the skeleton, so the check cannot agree with the bug.
+	_reset_health()
+	player.global_position = Vector3(0, 0.1, 0)
+	var walker := _spawn(Vector3(0, 0.1, -9))
+	await get_tree().create_timer(0.8).timeout
+	var heading := Vector3(walker.velocity.x, 0.0, walker.velocity.z)
+	var facing := ModelProbe.forward(walker)
+	_check("the zombie is actually walking", heading.length() > 0.2,
+		"velocity=%v" % heading)
+	_check("the zombie faces its direction of travel",
+		heading.length() > 0.2 and facing.dot(heading.normalized()) > 0.9,
+		"facing=%v heading=%v dot=%.3f"
+			% [facing, heading.normalized(), facing.dot(heading.normalized())])
+	walker.free()
+	await get_tree().process_frame
+
 	# ---- 8. the strike must reach further than the stopping distance ----
 	var probe: CharacterBody3D = zombie_scene.instantiate()
 	_check("strike reaches past the stopping distance, so the tell matters",

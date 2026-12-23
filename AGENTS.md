@@ -132,6 +132,17 @@ These cost real time to find. Do not rediscover them.
 - **Mixamo needs no bone-map retargeting.**
   Retargeting moves animation between different skeletons; every Mixamo character shares `mixamorig:` bone names, so actions transfer by direct assignment.
   The roadmap originally budgeted this as the hardest step in the pipeline. It only returns if a Mixamo animation is put on a non-Mixamo rig.
+- **These Mixamo models face +Z, not the node's -Z. Measure, never assume.**
+  Derived from the skeleton: shoulder to shoulder gives the character's right, and `up x right` gives forward.
+  `atan2(-d.x, -d.z)` points them exactly backwards. The symmetric placeholder capsule hid this for two phases, and the old test asserted the node's `-Z` aligned with travel, so **the test agreed with the bug instead of the game**.
+  `tests/ModelProbe.gd` now derives facing from the rest pose, and both the player and the zombie are checked against it. Use the REST pose: a playing clip moves the arms and skews the shoulder line.
+- **Camera yaw and facing yaw map identically, so behind is facing + PI.**
+  At yaw t the camera sits at `(sin t, 0, cos t)` from the pivot and the model's forward is `(sin t, 0, cos t)`, both measured.
+  `_begin_recenter` used to set them equal, which was only ever correct because the facing was itself half a turn out; the two errors cancelled, so the camera landed right while the character ran backwards. **Fixing either alone breaks the other.**
+  The recenter test used to assert only that the camera converged on its own target, which is true under any convention. It now asserts the camera really ends up behind.
+- **An animation state must last as long as the clip it plays.**
+  The player's attack held for 0.22s against a 1.07s clip and was never time-scaled, so the swing cut back to running partway through the wind-up and the hit was never visible.
+  The zombie looked correct only because its clip was scaled to its commit cycle from the start. Clips are now scaled to their window on both, and `attack_cooldown` was raised to 0.55 to match the real clip rather than compress it 2.7x.
 - **A scripted edit indented with spaces silently does nothing to a tab-indented file.**
   Every script here is run through `unexpand -t 4`, so a Python `str.replace` written with four spaces matches nothing, reports nothing, and leaves the file as it was.
   This cost four separate edits in one session, including one that left `CharacterAnimator.current` never assigned while the transition itself worked, so the behaviour was right and only the field a test read was stale.

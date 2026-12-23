@@ -1,8 +1,8 @@
 {
   "attack": {
-    "seconds": 1.0333,
-    "speed_mps": 0.033,
-    "travel_m": 0.0341
+    "seconds": 1.3333,
+    "speed_mps": 0.0621,
+    "travel_m": 0.0828
   },
   "fall": {
     "seconds": 0.7,

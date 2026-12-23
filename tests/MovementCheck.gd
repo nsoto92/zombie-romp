@@ -70,17 +70,28 @@ func _run() -> void:
 		normal_reach < gap and long_reach > gap,
 		"gap=%.1f normal=%.2f long=%.2f" % [gap, normal_reach, long_reach])
 
-	# ---- facing: Godot meshes face -Z ----
+	# ---- facing ----
+	# The model's forward is DERIVED from its skeleton, not assumed from the
+	# node's -Z. The previous version of this check asserted the node's -Z
+	# aligned with travel, which is the inverted behaviour, so it passed while
+	# the character visibly ran backwards. A symmetric capsule hid it, and the
+	# test agreed with the bug rather than with the game.
 	p.velocity = Vector3.ZERO
-	p.input.move = Vector2(0, -1)		   # stick pushed "up" = forward
+	p.input.move = Vector2(0, -1)           # stick pushed "up" = forward
 	p.mesh_root.rotation.y = 0.0
 	for i in 60:
 		p._update_movement(1.0 / 60.0)
-	var fwd: Vector3 = -p.mesh_root.global_basis.z
+	var model_fwd := ModelProbe.forward(p)
 	var travel: Vector3 = Vector3(p.velocity.x, 0, p.velocity.z).normalized()
-	_check("character mesh faces its direction of travel",
-		travel.length() > 0.1 and fwd.normalized().dot(travel) > 0.95,
-		"mesh_fwd=%v travel=%v dot=%.3f" % [fwd.normalized(), travel, fwd.normalized().dot(travel)])
+	_check("the model's own forward points along travel",
+		travel.length() > 0.1 and model_fwd.dot(travel) > 0.95,
+		"model_fwd=%v travel=%v dot=%.3f" % [model_fwd, travel, model_fwd.dot(travel)])
+
+	# And the node convention must agree with the skeleton, so code elsewhere
+	# can keep using basis.z without re-deriving it.
+	_check("the model faces the node's +Z, not its -Z",
+		model_fwd.dot(p.mesh_root.global_basis.z.normalized()) > 0.95,
+		"skeleton=%v node_+z=%v" % [model_fwd, p.mesh_root.global_basis.z.normalized()])
 
 	# ---- REGRESSION: the camera must never move on its own ----
 	# An earlier automatic assist followed the travel heading. Because movement
@@ -109,7 +120,7 @@ func _run() -> void:
 	p.input.move = Vector2.ZERO
 	p.velocity = Vector3.ZERO
 	p.mesh_root.rotation.y = 0.0
-	p.camera_pivot.rotation.y = PI
+	p.camera_pivot.rotation.y = 0.0     # half a turn from the facing+PI target
 	p.input.camera = Vector2.ZERO
 	p.input.recenter_just_pressed = true
 	p._update_camera(1.0 / 60.0)
@@ -117,10 +128,22 @@ func _run() -> void:
 	_check("recenter starts on the button press", p.camera_recentering)
 	for i in 180:
 		p._update_camera(1.0 / 60.0)
-	var off: float = absf(angle_difference(p.camera_pivot.rotation.y, p.mesh_root.rotation.y))
-	_check("recenter ends behind the character and stops",
+	var off: float = absf(angle_difference(
+		p.camera_pivot.rotation.y, p._recenter_target))
+	_check("recenter reaches its target and stops",
 		off < 0.001 and not p.camera_recentering,
 		"off=%.4f rad still_running=%s" % [off, p.camera_recentering])
+
+	# The real requirement, which converging on a target does not establish.
+	# Camera and facing yaws map identically, so behind is facing + PI; setting
+	# them equal puts the camera in front. That stayed hidden while the facing
+	# was itself half a turn out, because the two errors cancelled.
+	var cam: Camera3D = p.get_node(^"CameraPivot/SpringArm3D/Camera3D")
+	var to_cam: Vector3 = cam.global_position - p.global_position
+	to_cam.y = 0.0
+	_check("recenter leaves the camera behind the character",
+		to_cam.length() > 0.1 and to_cam.normalized().dot(ModelProbe.forward(p)) < -0.9,
+		"dot=%.3f" % to_cam.normalized().dot(ModelProbe.forward(p)))
 
 	# The target is captured once on the press. While strafing the character
 	# keeps turning, so a target re-read each frame would never be reached.
@@ -219,6 +242,32 @@ func _run() -> void:
 		_check("one-shot clips are left unlooped",
 			ap.has_animation("attack")
 				and ap.get_animation("attack").loop_mode == Animation.LOOP_NONE)
+
+		# A swing has to read as a whole swing. The clip runs 1.07s while the
+		# state only lasted 0.22s, so it cut back to running partway through the
+		# wind-up and the hit was never visible.
+		var want_scale: float = ap.get_animation("attack").length / p.attack_cooldown
+		var got_scale := float(p.animator.tree.get(
+			"parameters/%s/scale" % CharacterAnimator.ATTACK))
+		_check("the attack clip is time-scaled to the cooldown",
+			absf(got_scale - want_scale) < 0.01,
+			"scale=%.3f want=%.3f" % [got_scale, want_scale])
+
+		p.velocity = Vector3.ZERO
+		p.input.move = Vector2.ZERO
+		p.input.attack_just_pressed = true
+		p._update_attack(1.0 / 60.0)
+		p.input.attack_just_pressed = false
+		var frames := int(p.attack_cooldown * 60.0) - 2
+		var held := 0
+		for i in frames:
+			p._update_timers(1.0 / 60.0)
+			p._update_anim_state()
+			if p.anim_state == CharacterAnim.State.ATTACK:
+				held += 1
+		_check("the attack pose holds for the whole cooldown",
+			held >= frames,
+			"held %d of %d frames" % [held, frames])
 
 	# ---- platform reachability ----
 	# A platform that needs more than this fraction of a maximum-height jump is

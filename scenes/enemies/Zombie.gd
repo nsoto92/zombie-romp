@@ -156,9 +156,10 @@ func _chase(delta: float) -> void:
 	dir = dir.normalized()
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
-	# Godot nodes face -Z, so facing direction d is atan2(-d.x, -d.z).
+		# These Mixamo models face +Z, measured from the skeleton rather than
+		# assumed, so aligning that forward with d is atan2(d.x, d.z).
 	mesh_root.rotation.y = lerp_angle(
-		mesh_root.rotation.y, atan2(-dir.x, -dir.z), turn_speed * delta)
+		mesh_root.rotation.y, atan2(dir.x, dir.z), turn_speed * delta)
 
 
 func _enter_strike() -> void:

@@ -240,6 +240,17 @@ Still open:
 **Done when:** the character's legs move at the speed he is actually travelling, and the zombie visibly winds up before it hurts him.
 The second half of that is done. The first half needs a rig.
 
+### Which way a model faces is measured, not assumed
+
+These Mixamo characters face **+Z**, not the `-Z` a Godot node conventionally points along.
+Facing is derived from the skeleton: shoulder to shoulder gives the character's right, and `up x right` gives forward.
+
+This mattered because a symmetric placeholder capsule hid an inverted facing for two whole phases, and the test written to catch it asserted the node's `-Z` aligned with travel, which **is** the inverted behaviour.
+The test agreed with the bug.
+
+Camera yaw and facing yaw map the same way, so the camera sits behind the character at facing + PI.
+Setting them equal was correct only while the facing was itself inverted, and the two errors cancelled.
+
 ### Why the AnimationTree is built in code
 
 It is constructed in `scripts/CharacterAnimator.gd`, not authored in the `.tscn`.
