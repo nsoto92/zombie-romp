@@ -226,6 +226,20 @@ Last updated: 2026-12-22
 
 ## Accomplished
 
+- **2026-12-23 - Phase 3 complete: the level is built from the Kenney Platformer Kit.**
+  `Kit` loads pieces, draws repeated tiles as one `MultiMeshInstance3D` draw call, and attaches box or convex collision.
+  `TestLevel` generates the world in code: a tiled floor with a real pit, a 1.0-rise staircase, a 0.5-rise ramp and a terrace, plus trees, flowers and a railing round the pit with a gate at the crossing.
+  Kept at 1:1 scale deliberately; see README for why scaling to Kenney's own character proportions would make every jump marginal.
+
+- **A baked navmesh floats 0.5 above the floor, and `path_desired_distance` must exceed that.**
+  `NavigationAgent3D` decides a waypoint is reached by **3D** distance. With both at 0.5 that distance can never close, so zombies freeze on the spot.
+  It stayed hidden while the floor was a single box, because every path was two points long and the last one uses `target_desired_distance` instead.
+  The moment the floor became several pieces and paths grew intermediate waypoints, zombies began freezing mid-chase.
+  `path_height_offset` is NOT the fix: setting it to -0.5 made things far worse (85 of 90 frames stalled). Guarded by a multi-position check in `CombatCheck`.
+
+- **Spawn points must sit on open floor, not on a geometry boundary.**
+  All three zombies were left on the lip of the ramp, the face of the terrace and a tread edge after the rebuild.
+
 - **2026-12-23 - Phase 3 readability: the world now reads.**
   `LandingShadow` projects a marker straight down onto whatever is below, because the directional shadow falls to one side and the character covers it at the apex.
   `Daylight` holds the shared lighting in code: sky-sourced ambient so shadowed faces are not black, SSAO so things sit on the floor rather than hover, distance fog, and a sun off to one side so tops and faces separate.

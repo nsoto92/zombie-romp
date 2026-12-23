@@ -19,8 +19,9 @@ extends RefCounted
 ## - A sun off to one side, so vertical faces and horizontal tops catch
 ##	 different amounts of light and edges separate without any outline.
 
-## Far enough that the 40m test level never fades, close enough to give depth.
-const FOG_DENSITY := 0.0055
+## Depth cue only. The first value greyed the far edge of a 40m level into a
+## wall of haze, which read as the world running out rather than receding.
+const FOG_DENSITY := 0.0028
 const SHADOW_DISTANCE := 70.0
 
 

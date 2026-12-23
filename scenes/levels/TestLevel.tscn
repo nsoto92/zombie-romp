@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://scenes/levels/TestLevel.gd" id="1_level"]
 [ext_resource type="PackedScene" path="res://scenes/player/Player.tscn" id="2_player"]
@@ -28,26 +28,8 @@ agent_radius = 0.5
 agent_height = 1.75
 agent_max_climb = 0.5
 
-[sub_resource type="BoxShape3D" id="Shape_ground"]
-size = Vector3(40, 1, 40)
-
-[sub_resource type="BoxMesh" id="Mesh_ground"]
-size = Vector3(40, 1, 40)
-
 [sub_resource type="BoxShape3D" id="Shape_checkpoint"]
 size = Vector3(3, 2, 3)
-
-[sub_resource type="BoxShape3D" id="Shape_step"]
-size = Vector3(6, 1, 6)
-
-[sub_resource type="BoxMesh" id="Mesh_step"]
-size = Vector3(6, 1, 6)
-
-[sub_resource type="BoxShape3D" id="Shape_pad"]
-size = Vector3(5, 1, 5)
-
-[sub_resource type="BoxMesh" id="Mesh_pad"]
-size = Vector3(5, 1, 5)
 
 [node name="TestLevel" type="Node3D"]
 script = ExtResource("1_level")
@@ -62,85 +44,19 @@ shadow_enabled = true
 [node name="NavigationRegion3D" type="NavigationRegion3D" parent="."]
 navigation_mesh = SubResource("NavMesh_1")
 
-[node name="Ground" type="StaticBody3D" parent="NavigationRegion3D"]
-position = Vector3(0, -0.5, 0)
-collision_layer = 1
-collision_mask = 0
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="NavigationRegion3D/Ground"]
-shape = SubResource("Shape_ground")
-
-[node name="MeshInstance3D" type="MeshInstance3D" parent="NavigationRegion3D/Ground"]
-mesh = SubResource("Mesh_ground")
-
-[node name="StepLow" type="StaticBody3D" parent="NavigationRegion3D"]
-position = Vector3(11, 0.4, 4)
-collision_layer = 1
-collision_mask = 0
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="NavigationRegion3D/StepLow"]
-shape = SubResource("Shape_step")
-
-[node name="MeshInstance3D" type="MeshInstance3D" parent="NavigationRegion3D/StepLow"]
-mesh = SubResource("Mesh_step")
-
-[node name="StepMid" type="StaticBody3D" parent="NavigationRegion3D"]
-position = Vector3(11, 1.3, -2)
-collision_layer = 1
-collision_mask = 0
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="NavigationRegion3D/StepMid"]
-shape = SubResource("Shape_step")
-
-[node name="MeshInstance3D" type="MeshInstance3D" parent="NavigationRegion3D/StepMid"]
-mesh = SubResource("Mesh_step")
-
-[node name="StepHigh" type="StaticBody3D" parent="NavigationRegion3D"]
-position = Vector3(11, 2.2, -8)
-collision_layer = 1
-collision_mask = 0
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="NavigationRegion3D/StepHigh"]
-shape = SubResource("Shape_step")
-
-[node name="MeshInstance3D" type="MeshInstance3D" parent="NavigationRegion3D/StepHigh"]
-mesh = SubResource("Mesh_step")
-
-[node name="GapPadNear" type="StaticBody3D" parent="NavigationRegion3D"]
-position = Vector3(-12, 0.5, 2)
-collision_layer = 1
-collision_mask = 0
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="NavigationRegion3D/GapPadNear"]
-shape = SubResource("Shape_pad")
-
-[node name="MeshInstance3D" type="MeshInstance3D" parent="NavigationRegion3D/GapPadNear"]
-mesh = SubResource("Mesh_pad")
-
-[node name="GapPadFar" type="StaticBody3D" parent="NavigationRegion3D"]
-position = Vector3(-12, 0.5, -9)
-collision_layer = 1
-collision_mask = 0
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="NavigationRegion3D/GapPadFar"]
-shape = SubResource("Shape_pad")
-
-[node name="MeshInstance3D" type="MeshInstance3D" parent="NavigationRegion3D/GapPadFar"]
-mesh = SubResource("Mesh_pad")
-
 [node name="Player" parent="." instance=ExtResource("2_player")]
 position = Vector3(0, 1, 6)
 
 [node name="Zombies" type="Node3D" parent="."]
 
 [node name="Zombie" parent="Zombies" instance=ExtResource("3_zombie")]
-position = Vector3(-6, 1, -6)
+position = Vector3(-6, 0.2, 2)
 
 [node name="Zombie2" parent="Zombies" instance=ExtResource("3_zombie")]
-position = Vector3(6, 1, -7)
+position = Vector3(6, 0.2, -3)
 
 [node name="Zombie3" parent="Zombies" instance=ExtResource("3_zombie")]
-position = Vector3(0, 1, -12)
+position = Vector3(2, 0.2, 8)
 
 [node name="Checkpoint" type="Area3D" parent="."]
 position = Vector3(0, 1, 0)

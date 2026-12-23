@@ -25,3 +25,6 @@ assets/models/zombie/zombie_*.png
 assets/models/zombie/zombie_*.jpg
 assets/models/zombie/zombie_*.png.import
 assets/models/zombie/zombie_*.jpg.import
+
+# The Kenney download itself; the extracted kit is committed under assets/.
+kenney_*.zip
