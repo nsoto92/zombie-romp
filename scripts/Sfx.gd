@@ -1,22 +1,28 @@
 class_name Sfx
 extends RefCounted
 
-## The sounds of the player's own combat: the swing, the bonk, and being hurt.
+## The sounds of what the player does: the swing, the bonk, being hurt, and
+## finding a star.
 ##
-## Three distinct shapes, so they can be told apart without looking: a breathy
-## sweep, a bright hollow knock, and a low falling tone. The files are generated
+## Distinct shapes, so they can be told apart without looking: a breathy
+## sweep, a bright hollow knock, a low falling tone, and bells for anything good. The files are generated
 ## by tools/make_sfx.py. Phase 6 replaces them by dropping new files in place.
 
 const SWING := &"swing"
 const BONK := &"bonk"
 const HURT := &"hurt"
+const STAR := &"star"
+const FANFARE := &"fanfare"
 
 const _STREAMS: Dictionary = {
 	SWING: preload("res://assets/audio/swing.wav"),
 	BONK: preload("res://assets/audio/bonk.wav"),
 	HURT: preload("res://assets/audio/hurt.wav"),
+	STAR: preload("res://assets/audio/star.wav"),
+	FANFARE: preload("res://assets/audio/fanfare.wav"),
 }
-const _VOLUME_DB: Dictionary = {SWING: -14.0, BONK: -5.0, HURT: -6.0}
+const _VOLUME_DB: Dictionary = {SWING: -14.0, BONK: -5.0, HURT: -6.0,
+	STAR: -6.0, FANFARE: -5.0}
 
 ## Read by tests: how many times each sound has been asked for.
 var played: Dictionary = {}
@@ -38,7 +44,8 @@ func build() -> Node:
 
 
 ## A little random pitch each time, or ten swings in a row turn into a machine.
-func play(key: StringName) -> void:
+## Pass a pitch for anything musical, which must not be detuned.
+func play(key: StringName, pitch := 0.0) -> void:
 	var p: AudioStreamPlayer = _players.get(key)
 	if p == null:
 		return
@@ -48,5 +55,5 @@ func play(key: StringName) -> void:
 	# with the audio thread, so it is never started.
 	if AudioServer.get_driver_name() == "Dummy":
 		return
-	p.pitch_scale = randf_range(0.93, 1.07)
+	p.pitch_scale = pitch if pitch > 0.0 else randf_range(0.93, 1.07)
 	p.play()
