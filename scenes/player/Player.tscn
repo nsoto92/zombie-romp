@@ -25,7 +25,7 @@ shape = SubResource("Shape_body")
 transform = Transform3D(0.8561, 0, 0, 0, 0.8561, 0, 0, 0, 0.8561, 0, 0, 0)
 
 [node name="AttackArea" type="Area3D" parent="MeshRoot"]
-position = Vector3(0, 0.8, -0.9)
+position = Vector3(0, 0.8, 0.9)
 collision_layer = 8
 collision_mask = 4
 

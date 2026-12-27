@@ -50,6 +50,18 @@ func poll() -> void:
 			Input.is_joy_button_pressed(device, JOY_BUTTON_LEFT_SHOULDER))
 
 
+## Hands off the controls, for when the game has taken over for a moment.
+## Buttons are left marked as held, so one still down when control comes back
+## does not fire an action he pressed before it was taken.
+func release() -> void:
+	move = Vector2.ZERO
+	camera = Vector2.ZERO
+	_update_buttons(false, false, false)
+	_jump_prev = true
+	_attack_prev = true
+	_recenter_prev = true
+
+
 ## Stick position with NO deadzone applied, straight from the driver.
 ## This is what the tuning overlay reports: it is the only way to see real
 ## resting drift, axis mapping and whether the full analog range arrives.

@@ -29,6 +29,8 @@ const GROUND := Color(0.36, 0.47, 0.31)
 const PLATFORM := Color(0.74, 0.66, 0.48)
 const GOAL := Color(1.0, 0.78, 0.22)
 const HAZARD := Color(0.86, 0.19, 0.16)
+## Earth thrown up by something climbing out of the ground.
+const DIRT := Color(0.45, 0.30, 0.20)
 
 
 static func _solid(c: Color) -> StandardMaterial3D:
@@ -48,6 +50,10 @@ static func ground() -> StandardMaterial3D:
 ## Anything meant to be jumped onto.
 static func platform() -> StandardMaterial3D:
 	return _solid(PLATFORM)
+
+
+static func dirt() -> StandardMaterial3D:
+	return _solid(DIRT)
 
 
 ## Checkpoints and goals. Emissive, so it stays bright in shadow and carries

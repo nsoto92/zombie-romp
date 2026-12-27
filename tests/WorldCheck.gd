@@ -160,6 +160,12 @@ func _run() -> void:
 	# barrier and then lies about it, at the one edge where falling matters.
 	var walker: CharacterBody3D = level.get_node("Player")
 	walker.set_physics_process(false)
+	# move_and_slide() steps by the RENDER delta when called outside a physics
+	# frame, so how far these walks went used to depend on how busy the machine
+	# was. Everything below runs inside this one physics frame.
+	await get_tree().physics_frame
+	_check("the walks below run on the fixed physics step",
+		Engine.is_in_physics_frame())
 
 	var pushed := func(from: Vector3, dir: Vector3, steps := 90) -> Vector3:
 		walker.global_position = from

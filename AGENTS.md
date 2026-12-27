@@ -68,6 +68,7 @@ GDScript specifics:
 godot --path .                                                # play
 godot -e --path .                                             # editor
 godot --headless --path . res://tests/SliceCheck.tscn         # end-to-end check
+./tools/run_checks.sh                                         # every headless suite, in parallel
 godot --headless --import --path .                            # reimport assets
 godot --headless --path . --export-release "Windows Desktop" export/windows/ZombieRomp.exe
 ```
@@ -83,6 +84,8 @@ godot --headless --path . --export-release "Windows Desktop" export/windows/Zomb
   If you find `Input.` calls creeping into `Player.gd`, that is a regression.
 - `scenes/player/Player.gd` keeps camera yaw on `CameraPivot` and pitch on `SpringArm3D`, separate from `MeshRoot`, which rotates to face travel direction.
   Movement is camera-relative.
+- `GameState.request_respawn()` is what gameplay calls; it waits for the iris to close. `respawn()` is the immediate version.
+- A new zombie kind is an inherited scene of `Zombie.tscn` with different exports, like `Runner.tscn`. No new script.
 - Physics layers: 1 world, 2 player, 3 enemy, 4 hitbox.
 
 ## Hard-won gotchas
@@ -186,10 +189,18 @@ These cost real time to find. Do not rediscover them.
   Gating it on lateral input makes it inert, because the spiralling cases are the only ones it would act on.
   Camera automation here must target a FIXED yaw, captured once, which is what `_begin_recenter()` does.
   Three regression cases in `tests/MovementCheck.tscn` guard this.
-- **Godot meshes face -Z.**
-  To face a direction `d`, a node's `rotation.y` must be `atan2(-d.x, -d.z)`.
-  Using `atan2(d.x, d.z)` points it 180 degrees the wrong way, which is invisible on a symmetric capsule and obvious the moment a real model arrives.
-  This was a real bug in `Player.gd`, caught only by writing a test for it.
+- **The player's hitbox was BEHIND him for four phases.**
+  `AttackArea` sat at local -Z while the model faces +Z, so a zombie in front was missed and one behind was hit.
+  The old check placed its victim to suit the hitbox, so it agreed with the bug.
+  Anything placed "in front" of a character goes at **+Z under MeshRoot**, and its test must measure front with `ModelProbe.forward()`.
+- **Imported Mixamo materials can arrive fully metallic, which renders black.**
+  The zombie had `metallic = 1.0` and no metallic map, so it was a silhouette and a colour tint did nothing.
+  Making it non-metallic exposes the blood and wounds painted into its texture, so `scripts/zombie_skin.gdshader` does both jobs. Do not swap it for a plain material.
+- **`move_and_slide()` outside a physics frame steps by the render delta.**
+  A test that calls it by hand must `await get_tree().physics_frame` first, or the distance walked depends on machine load.
+- **A sound still playing at exit is reported as a leak**, and calling `stop()` on `tree_exiting` only sometimes helps, because the audio thread needs one more mix to let go.
+  `Sfx` counts plays but starts nothing on the headless `Dummy` driver.
+- **Godot's own convention is -Z forward, but the characters here do NOT follow it.** See the +Z entry above; this one applies to cameras and `look_at` only.
 - **A long jump that lowers the arc can gain no distance.**
   Cutting jump height shortens airtime, which cancels a horizontal speed boost.
   The first attempt gained 5% reach over a normal running jump, making the mechanic pointless.
@@ -222,9 +233,16 @@ Rules:
 
 # Status
 
-Last updated: 2026-12-22
+Last updated: 2026-12-27
 
 ## Accomplished
+
+- **2026-12-27 - Phase 4 built: encounters that vary.**
+  Fixed the backwards hitbox, reproduced first with real input.
+  Added `SwingArc`, `Sfx`, `Runner.tscn`, `ZombieSpawner`, `RespawnIris` and the zombie skin shader.
+  Verified by `tests/EncounterCheck.tscn` (44 assertions) and by rendering each effect and looking at it.
+  Rendering caught two things the suite could not: the first arc was edge-on to the camera, and the zombies were black.
+  Nobody has listened to the sounds in play yet, and he has not played it.
 
 - **2026-12-23 - Fences and trees are solid (reported: the player walked through fences).**
   `Kit.solid_field` pairs with `Kit.tiles`: one `StaticBody3D` carrying one shape per placement, built from the same transforms as the meshes so the two cannot drift apart.
@@ -344,11 +362,16 @@ The mechanics are built. What remains is tuning, and all of it is blocked on one
 - Verify the 0.2 deadzone against real resting drift.
 - Observe him playing and record where he fights the controls.
 
+### Phase 4, combat that reads, built
+
+- Watch him play and ask why he lost each heart. That is the done-when, and it needs him.
+- Judge by ear and by hand: the three sounds, runner speed, and the spawners' `max_alive`.
+- The zombie model has a cleaver stuck in its head. It is geometry, so the skin shader cannot hide it. Decide whether it is funny or too much.
+
 ### Phase 2, character and animation, done
 
 Remaining threads, none blocking:
 
-- The zombie's `stagger` clip is converted but unused; the poof is instant by design.
 - Nobody has watched the animation play. Measurement says the feet match the ground; eyes have not confirmed it.
 
 ### Superseded notes from when Phase 2 was behaviour-only
@@ -363,5 +386,5 @@ Remaining threads, none blocking:
 
 ### Later phases
 
-Phases 3 through 10 are specified in `README.md` and have not been started.
+Phases 5 through 10 are specified in `README.md` and have not been started.
 The largest risk to this project is adding content before the movement feels good, which still depends on a controller.

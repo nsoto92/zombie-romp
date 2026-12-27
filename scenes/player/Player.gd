@@ -113,6 +113,8 @@ var _falling_for := 0.0
 var animator := CharacterAnimator.new()
 var landing := LandingShadow.new()
 var impact := Impact.new()
+var arc := SwingArc.new()
+var sfx := Sfx.new()
 
 ## Metres between the character's feet and the ground below, -1.0 over a drop
 ## with no floor in range. Public so the overlay can show it.
@@ -126,6 +128,7 @@ var _coyote := 0.0
 var _buffer := 0.0
 var _cooldown_timer := 0.0
 var _swing_pending := false
+var _whoosh_pending := false
 var _recenter_target := 0.0
 
 
@@ -133,14 +136,19 @@ func _ready() -> void:
 	add_to_group(&"player")
 	GameState.set_checkpoint(global_transform)
 	GameState.took_damage.connect(_on_took_damage)
-	GameState.player_died.connect(_on_died)
+	GameState.player_died.connect(GameState.request_respawn)
 	GameState.player_respawned.connect(_on_respawned)
 	_setup_animation()
 	add_child(landing.build())
+	mesh_root.add_child(arc.build())
+	add_child(sfx.build())
 
 
 func _physics_process(delta: float) -> void:
-	input.poll()
+	if GameState.respawning:
+		input.release()
+	else:
+		input.poll()
 	_update_camera(delta)
 	_update_timers(delta)
 	_update_attack(delta)
@@ -268,6 +276,14 @@ func _update_attack(delta: float) -> void:
 	if input.attack_just_pressed and _cooldown_timer <= 0.0:
 		_cooldown_timer = attack_cooldown
 		_swing_pending = true
+		_whoosh_pending = true
+
+	var progress := 1.0 - _cooldown_timer / maxf(attack_cooldown, 0.001)
+	arc.update(progress, attack_contact)
+	# With the arm, not with the button: the sound and the arc start together.
+	if _whoosh_pending and progress >= attack_contact - SwingArc.LEAD:
+		_whoosh_pending = false
+		sfx.play(Sfx.SWING)
 
 	# Fire once the swing has travelled far enough to look like contact.
 	if _swing_pending and _cooldown_timer <= attack_cooldown * (1.0 - attack_contact):
@@ -282,6 +298,7 @@ func _update_attack(delta: float) -> void:
 ## moving. Together they are unmissable, which is the whole requirement.
 func _on_took_damage(from: Vector3) -> void:
 	impact.add(damage_trauma)
+	sfx.play(Sfx.HURT)
 
 	var away := global_position - from
 	away.y = 0.0
@@ -300,7 +317,8 @@ func _on_took_damage(from: Vector3) -> void:
 ## is_invulnerable() rather than to a timer of its own means it can never
 ## disagree with whether he can actually be hurt.
 func _update_blink() -> void:
-	if GameState.is_invulnerable():
+	# Not on the way back to a checkpoint: that is a moment to see him clearly.
+	if GameState.is_invulnerable() and not GameState.respawning:
 		var phase := Time.get_ticks_msec() / 1000.0 * blink_rate
 		mesh_root.visible = fmod(phase, 1.0) < 0.5
 	elif not mesh_root.visible:
@@ -333,6 +351,7 @@ func _swing() -> void:
 		# Pass the hitbox centre so the zombie reels away from the blow.
 		target.bonk(centre)
 		impact.add(swing_trauma)
+		sfx.play(Sfx.BONK)
 		Impact.hitstop(get_tree(), 0.05, 0.08)
 
 
@@ -389,12 +408,13 @@ func _try_jump() -> void:
 		velocity.y *= jump_cut
 
 
-func _on_died() -> void:
-	GameState.respawn()
-
-
 func _on_respawned() -> void:
 	velocity = Vector3.ZERO
 	did_long_jump = false
 	camera_recentering = false
+	_buffer = 0.0
+	_cooldown_timer = 0.0
+	_swing_pending = false
+	_whoosh_pending = false
+	impact.trauma = 0.0
 	global_transform = GameState.checkpoint
