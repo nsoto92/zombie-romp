@@ -99,7 +99,27 @@ func _ready() -> void:
 	_player = get_tree().get_first_node_in_group(&"player")
 	_setup_animation()
 	dirt.material_override = Palette.dirt()
+	dirt.process_material = _dirt_motion()
 	GameState.player_respawned.connect(_go_home)
+
+
+## Clods thrown up in a ring around the feet. Built here rather than embedded in
+## the scene, where it makes every headless import report a leaked shader.
+static func _dirt_motion() -> ParticleProcessMaterial:
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	m.emission_ring_axis = Vector3.UP
+	m.emission_ring_height = 0.05
+	m.emission_ring_radius = 0.5
+	m.emission_ring_inner_radius = 0.2
+	m.direction = Vector3.UP
+	m.spread = 35.0
+	m.initial_velocity_min = 1.5
+	m.initial_velocity_max = 3.0
+	m.gravity = Vector3(0, -9, 0)
+	m.scale_min = 0.6
+	m.scale_max = 1.3
+	return m
 
 
 ## Climb out of the ground here. Called by a spawner after placing it.

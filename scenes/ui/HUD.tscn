@@ -1,8 +1,9 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scenes/ui/Hearts.gd" id="1_hearts"]
 [ext_resource type="Script" path="res://scenes/ui/DamageVeil.gd" id="2_veil"]
 [ext_resource type="Script" path="res://scenes/ui/RespawnIris.gd" id="3_iris"]
+[ext_resource type="Script" path="res://scenes/ui/StarCount.gd" id="4_stars"]
 
 [node name="HUD" type="CanvasLayer"]
 
@@ -17,6 +18,16 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 script = ExtResource("3_iris")
+
+[node name="StarCount" type="Control" parent="."]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -24.0
+offset_top = 8.0
+offset_right = -24.0
+offset_bottom = 8.0
+script = ExtResource("4_stars")
 
 [node name="Hearts" type="Label" parent="."]
 offset_left = 24.0

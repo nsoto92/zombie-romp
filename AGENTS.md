@@ -85,6 +85,7 @@ godot --headless --path . --export-release "Windows Desktop" export/windows/Zomb
 - `scenes/player/Player.gd` keeps camera yaw on `CameraPivot` and pitch on `SpringArm3D`, separate from `MeshRoot`, which rotates to face travel direction.
   Movement is camera-relative.
 - `GameState.request_respawn()` is what gameplay calls; it waits for the iris to close. `respawn()` is the immediate version.
+- A level calls `GameState.begin_area(name, total)` and places its own `Star`s, skipping any `has_star()` already knows. `respawn()` must never touch them.
 - A new zombie kind is an inherited scene of `Zombie.tscn` with different exports, like `Runner.tscn`. No new script.
 - Physics layers: 1 world, 2 player, 3 enemy, 4 hitbox.
 
@@ -189,6 +190,14 @@ These cost real time to find. Do not rediscover them.
   Gating it on lateral input makes it inert, because the spiralling cases are the only ones it would act on.
   Camera automation here must target a FIXED yaw, captured once, which is what `_begin_recenter()` does.
   Three regression cases in `tests/MovementCheck.tscn` guard this.
+- **Test a jump by jumping.**
+  The long jump's reach was asserted from a formula that assumed the boost lasted, and passed for five phases.
+  In play, air control braked it back to `max_speed` and it covered 4.5m of a 6m pit from every take-off point.
+  `_leaping` now carries the boost until landing, which measures 6.7m, and `ExploreCheck` crosses the pit with real input.
+- **Do not connect an autoload's signal to the autoload's own method from a scene.**
+  Nothing disconnects it when the scene is freed, so the second level load connects it twice.
+- **Materials embedded in `Zombie.tscn` can make a headless import or export report a leaked `DummyShader`.**
+  Both the dirt's colour and its particle motion did. Building them in code fixed it; found by bisecting, after two wrong guesses.
 - **The player's hitbox was BEHIND him for four phases.**
   `AttackArea` sat at local -Z while the model faces +Z, so a zombie in front was missed and one behind was hit.
   The old check placed its victim to suit the hitbox, so it agreed with the bug.
@@ -236,6 +245,11 @@ Rules:
 Last updated: 2026-12-27
 
 ## Accomplished
+
+- **2026-12-27 - Phase 5 built: reasons to explore.**
+  Added `Star`, the `StarCount` goal row, star sounds, a perch off the terrace and five placed stars.
+  Fixed the long jump, which could not cross the pit it exists for.
+  Verified by `tests/ExploreCheck.tscn` (21 assertions, jumps made with real input) and by rendering and looking.
 
 - **2026-12-27 - Phase 4 built: encounters that vary.**
   Fixed the backwards hitbox, reproduced first with real input.
@@ -362,6 +376,11 @@ The mechanics are built. What remains is tuning, and all of it is blocked on one
 - Verify the 0.2 deadzone against real resting drift.
 - Observe him playing and record where he fights the controls.
 
+### Phase 5, reasons to explore, built
+
+- Watch whether he goes looking without being told. That is the done-when.
+- The long jump now goes about 50% further than it did. Check it still feels controllable once there is a real stick.
+
 ### Phase 4, combat that reads, built
 
 - Watch him play and ask why he lost each heart. That is the done-when, and it needs him.
@@ -386,5 +405,5 @@ Remaining threads, none blocking:
 
 ### Later phases
 
-Phases 5 through 10 are specified in `README.md` and have not been started.
+Phases 6 through 10 are specified in `README.md` and have not been started.
 The largest risk to this project is adding content before the movement feels good, which still depends on a controller.

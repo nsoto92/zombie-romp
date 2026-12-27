@@ -1,6 +1,6 @@
 extends Node
 
-## Global run state: hearts, checkpoints and respawning.
+## Global run state: hearts, checkpoints, respawning, and the stars found.
 ##
 ## Design rule for this project: the player can feel stakes but never lose
 ## progress. Running out of hearts returns the player to the last checkpoint
@@ -15,6 +15,9 @@ signal player_died
 ## He is on his way back to the checkpoint, but has not moved yet.
 signal respawn_started
 signal player_respawned
+## A level has said how many stars it holds.
+signal area_started
+signal star_found(id: StringName)
 
 const MAX_HEARTS := 3
 const INVULNERABLE_TIME := 1.2
@@ -28,6 +31,14 @@ var checkpoint: Transform3D = Transform3D.IDENTITY
 ## True from the last heart going until he is standing at the checkpoint.
 var respawning := false
 
+## How many stars the current area holds.
+var area_total := 0
+
+## Area name to the set of star ids found there. Nothing that happens to him
+## ever removes one: respawn() does not touch this, on purpose.
+var _stars: Dictionary = {}
+var _area: StringName
+
 var _invulnerable_until: float = 0.0
 var _respawn_id := 0
 
@@ -38,6 +49,36 @@ func _now() -> float:
 
 func is_invulnerable() -> bool:
 	return respawning or _now() < _invulnerable_until
+
+
+## Called by a level once it knows what it contains.
+func begin_area(area: StringName, total: int) -> void:
+	_area = area
+	area_total = total
+	if not _stars.has(area):
+		_stars[area] = {}
+	area_started.emit()
+
+
+## Returns true the first time only.
+func collect_star(id: StringName) -> bool:
+	if has_star(id):
+		return false
+	_stars.get_or_add(_area, {})[id] = true
+	star_found.emit(id)
+	return true
+
+
+func has_star(id: StringName) -> bool:
+	return _stars.get(_area, {}).has(id)
+
+
+func stars_found() -> int:
+	return _stars.get(_area, {}).size()
+
+
+func area_complete() -> bool:
+	return area_total > 0 and stars_found() >= area_total
 
 
 func set_checkpoint(xform: Transform3D) -> void:
@@ -55,6 +96,7 @@ func take_damage(amount: int = 1, from := Vector3.INF) -> bool:
 	health_changed.emit(hearts, MAX_HEARTS)
 	if hearts <= 0:
 		player_died.emit()
+		request_respawn()
 	return true
 
 

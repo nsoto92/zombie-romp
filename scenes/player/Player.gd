@@ -129,6 +129,8 @@ var _buffer := 0.0
 var _cooldown_timer := 0.0
 var _swing_pending := false
 var _whoosh_pending := false
+## In the air on a long jump, whose speed is above max_speed.
+var _leaping := false
 var _recenter_target := 0.0
 
 
@@ -136,8 +138,8 @@ func _ready() -> void:
 	add_to_group(&"player")
 	GameState.set_checkpoint(global_transform)
 	GameState.took_damage.connect(_on_took_damage)
-	GameState.player_died.connect(GameState.request_respawn)
 	GameState.player_respawned.connect(_on_respawned)
+	GameState.star_found.connect(_on_star_found)
 	_setup_animation()
 	add_child(landing.build())
 	mesh_root.add_child(arc.build())
@@ -261,6 +263,7 @@ func _advance_recenter(delta: float) -> void:
 
 func _update_timers(delta: float) -> void:
 	if is_on_floor():
+		_leaping = false
 		_coyote = coyote_time
 	else:
 		_coyote = maxf(0.0, _coyote - delta)
@@ -307,10 +310,20 @@ func _on_took_damage(from: Vector3) -> void:
 		# shove him backwards rather than nowhere.
 		away = -Vector3(sin(mesh_root.rotation.y), 0.0, cos(mesh_root.rotation.y))
 	away = away.normalized()
+	_leaping = false
 	velocity = Vector3(away.x * damage_knockback, damage_lift,
 		away.z * damage_knockback)
 
 	Impact.hitstop(get_tree())
+
+
+## Each star rings a step higher than the last, so the row filling up can be
+## heard as well as seen. The last one gets the fanfare instead.
+func _on_star_found(_id: StringName) -> void:
+	if GameState.area_complete():
+		sfx.play(Sfx.FANFARE, 1.0)
+	else:
+		sfx.play(Sfx.STAR, pow(2.0, (GameState.stars_found() - 1) * 2.0 / 12.0))
 
 
 ## Blinks while invulnerable, then makes sure he is left visible. Tying this to
@@ -368,6 +381,11 @@ func _update_movement(delta: float) -> void:
 		direction = direction.normalized()
 
 	var wish := direction * max_speed * minf(input.move.length(), 1.0)
+	# Without this, holding the stick forward through a long jump asked for only
+	# max_speed, and air control dutifully braked the boost away: it covered 4.5m
+	# of a 6m pit, however well he timed it.
+	if _leaping:
+		wish *= long_jump_boost
 	var accel := acceleration if is_on_floor() else air_acceleration
 	var planar := Vector3(velocity.x, 0.0, velocity.z)
 
@@ -395,6 +413,7 @@ func _try_jump() -> void:
 	if _buffer > 0.0 and _coyote > 0.0:
 		var running := planar_speed() >= max_speed * long_jump_speed_fraction
 		did_long_jump = long_jump_enabled and running
+		_leaping = did_long_jump
 		if did_long_jump:
 			velocity.y = jump_velocity * long_jump_height
 			velocity.x *= long_jump_boost
@@ -411,6 +430,7 @@ func _try_jump() -> void:
 func _on_respawned() -> void:
 	velocity = Vector3.ZERO
 	did_long_jump = false
+	_leaping = false
 	camera_recentering = false
 	_buffer = 0.0
 	_cooldown_timer = 0.0

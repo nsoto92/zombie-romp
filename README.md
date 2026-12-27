@@ -76,6 +76,7 @@ godot --headless --path . res://tests/CombatCheck.tscn     # zombie attack cycle
 godot --headless --path . res://tests/WorldCheck.tscn      # level geometry, lighting, collision, 30 assertions
 godot --headless --path . res://tests/FeelCheck.tscn       # damage feedback and telegraphs, 25 assertions
 godot --headless --path . res://tests/EncounterCheck.tscn  # swing, runner, spawners, respawn, 44 assertions
+godot --headless --path . res://tests/ExploreCheck.tscn    # stars, the goal, the pit jump, 21 assertions
 ./tools/check_pipeline.sh                                  # asset pipeline, 11 assertions, needs Blender
 
 # What can Godot actually see of an attached controller? Must be WINDOWED.
@@ -84,7 +85,7 @@ godot --path . res://tests/PadProbe.tscn
 # Reimport assets without opening the editor
 godot --headless --import --path .
 
-# Regenerate the combat sounds
+# Regenerate the sounds
 python3 tools/make_sfx.py
 
 # Build the Windows executable
@@ -113,7 +114,7 @@ Plug an Xbox controller into the Mac over USB before tuning any movement value.
 ## Layout
 
 ```
-autoload/GameState.gd       Hearts, i-frames, checkpoints, respawn. Autoloaded as GameState.
+autoload/GameState.gd       Hearts, i-frames, checkpoints, respawn, stars found. Autoloaded as GameState.
 
 scripts/PlayerInput.gd      Per-player input, bound to one device id. The ONLY place
                             that reads the Input singleton.
@@ -122,7 +123,8 @@ scripts/CharacterAnim.gd    Pure rule picking an animation state from speed and 
 scripts/CharacterAnimator.gd  Builds the AnimationTree in code and drives it.
 scripts/Impact.gd           Camera shake and hit-stop: the feel of a blow landing.
 scripts/SwingArc.gd         The visible sweep of the player's swing.
-scripts/Sfx.gd              Swing, bonk and hurt sounds.
+scripts/Sfx.gd              Swing, bonk, hurt and star sounds.
+scripts/Star.gd             The collectible: spins, bobs, bursts, and is remembered.
 scripts/ZombieSpawner.gd    Populates an area when the player comes near.
 scripts/zombie_skin.gdshader  Readable, gore-free zombie skin, with a tint per kind.
 scripts/LandingShadow.gd    Projected marker showing where a jump will land.
@@ -137,6 +139,7 @@ scenes/enemies/             Zombie.tscn - CharacterBody3D + NavigationAgent3D
                             Runner.tscn - inherits Zombie: small, fast, violet
 scenes/levels/              TestLevel.tscn - proving ground, generated in code
 scenes/ui/Hearts.gd         Hearts readout
+scenes/ui/StarCount.gd      The goal: one outline per star in the area, filled as found
 scenes/ui/DamageVeil.gd     Red vignette when a heart is lost
 scenes/ui/RespawnIris.gd    Closes over the world on the way back to a checkpoint
 scenes/ui/TuningHUD.gd      Dev overlay for controller tuning, debug builds only
@@ -451,12 +454,16 @@ Awaiting a playtest, because the done-when is about him and not about the code.*
 
 ## Phase 5 - Reasons to explore
 
+**Status: everything built and verified on macOS.
+Awaiting a playtest, because only he can go off the path on purpose.**
+
 This is what the Odyssey comparison is really about.
 
-- [ ] A collectible, placed to reward curiosity and poking at corners
-- [ ] Persistent count of what has been found, surviving respawn
-- [ ] A simple per-area goal he can hold in his head
-- [ ] Reward feedback worth the effort: sound, particles, a counter ticking up
+- [x] A collectible, placed to reward curiosity and poking at corners
+- [x] Persistent count of what has been found, surviving respawn (saving to disk is Phase 8)
+- [x] A simple per-area goal he can hold in his head
+- [x] Reward feedback worth the effort: sound, particles, a counter ticking up
+- [ ] Watch whether he goes looking without being told
 
 **Done when:** he goes off the obvious path on purpose.
 
@@ -542,6 +549,9 @@ Getting hit freezes the world for a beat, shakes the camera, surges a red vignet
 Swinging back draws a white arc over the ground it really covers, and bonks the single nearest zombie in front of him, which flashes, reels, and bursts into particles.
 Small violet runners are faster than the walkers but give just as long a warning.
 Two spawners, in the south-east meadow and on the terrace, send zombies climbing out of the ground when he comes near, and stay cleared once beaten.
+Five gold stars are out there, and a row of five outlines says so without a word.
+Two can be seen from the start and need a jump; the other three have to be looked for.
+A found star is never lost, and the last one brings a fanfare.
 Three hearts, a checkpoint marked by a gold beacon, and no way to lose progress: at zero hearts an iris closes and opens again at the checkpoint, with the zombies back where they started.
 
 Renders on Metal 3.2 at a clean frame with **zero errors and zero warnings**.
@@ -555,13 +565,14 @@ Renders on Metal 3.2 at a clean frame with **zero errors and zero warnings**.
 | 2 - Character and animation | Done; nobody has watched the full set move yet |
 | 3 - A world that reads | Done |
 | 4 - Combat that reads | Built; needs him to play it |
-| 5 and later | Not started |
+| 5 - Reasons to explore | Built; needs him to play it |
+| 6 and later | Not started |
 
 ### What is blocked, and on what
 
 - **A controller macOS will actually expose.** Wired Xbox pads speak XInput, which macOS has no driver for, so Godot cannot see the PowerA pad that is plugged in. Every movement tuning value in `Player.gd` and the `0.2` deadzone is still an **unvalidated guess**. This blocks the whole of Phase 1.
 - **Running the Windows build.** `ZombieRomp.exe` is built and is a valid self-contained `PE32+` binary, but the `d3d12` path has never executed anywhere.
-- **Phase 6 audio.** The three combat sounds are generated by `tools/make_sfx.py` and are stand-ins. Kenney's packs have to be downloaded by hand, like the kit was.
+- **Phase 6 audio.** The combat and star sounds are generated by `tools/make_sfx.py` and are stand-ins. Kenney's packs have to be downloaded by hand, like the kit was.
 
 ### Honest limits
 
@@ -571,7 +582,7 @@ Renders on Metal 3.2 at a clean frame with **zero errors and zero warnings**.
 
 ### Tests
 
-205 assertions, all passing, no known flakes.
+226 assertions, all passing, no known flakes.
 Run all but the asset pipeline with `./tools/run_checks.sh`.
 
 | Suite | Assertions | Covers |
@@ -581,6 +592,7 @@ Run all but the asset pipeline with `./tools/run_checks.sh`.
 | `WorldCheck` | 30 | Level geometry, lighting, collision, beacons |
 | `FeelCheck` | 25 | Damage feedback, telegraphs, hit-stop |
 | `CombatCheck` | 19 | Zombie attack cycle and pathing |
+| `ExploreCheck` | 21 | Stars, the goal row, crossing the pit |
 | `SliceCheck` | 14 | End-to-end slice regression |
 | `check_pipeline.sh` | 11 | Mixamo asset pipeline, needs Blender |
 

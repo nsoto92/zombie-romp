@@ -36,6 +36,27 @@ const TRUNK := 0.34
 const GATE := 2.0
 ## The raised terrace both routes lead to.
 const TERRACE_TOP := 3.0
+## A block floating off the end of the terrace: [x0, x1) x [z0, z1). An easy
+## hop out to it, and falling short only means walking back round.
+const PERCH := Rect2i(17, -15, 2, 2)
+const PERCH_TOP := 3.5
+
+## What there is to find. Each one answers a different "what's over there?".
+## The first two are in plain sight from the start, to teach what a star is and
+## that it can be worth jumping for. The other three have to be looked for.
+const STARS: Dictionary = {
+	# Hangs over the pit: only the long jump the pit exists to ask for gets it.
+	&"leap": Vector3(-13.0, 1.7, 0.0),
+	&"perch": Vector3(18.0, PERCH_TOP + 0.9, -14.0),
+	# The strip of ground hidden behind the terrace wall.
+	&"behind": Vector3(3.0, 0.9, -19.0),
+	# Past the zombies in the meadow.
+	&"meadow": Vector3(18.0, 0.9, 18.0),
+	# The far corner, where there is nothing else at all.
+	&"corner": Vector3(-18.0, 0.9, 17.0),
+}
+## No tree this close to a star, or it could be walled in by dressing.
+const STAR_ROOM := 2.2
 
 @onready var region: NavigationRegion3D = $NavigationRegion3D
 @onready var player: CharacterBody3D = $Player
@@ -61,6 +82,7 @@ func _ready() -> void:
 	Daylight.apply_sun(sun)
 
 	_build_world()
+	_place_stars()
 
 	# Bake on the main thread so the first zombie path is already valid.
 	# Must come AFTER the geometry exists, or the navmesh is baked from an
@@ -68,6 +90,22 @@ func _ready() -> void:
 	region.bake_navigation_mesh(false)
 	for z in zombies.get_children():
 		_spawns.append((z as Node3D).transform)
+
+
+## Stars he already has are not put back. Coming back to an area should show
+## him what is left.
+func _place_stars() -> void:
+	GameState.begin_area(&"test_level", STARS.size())
+	for id: StringName in STARS:
+		if not GameState.has_star(id):
+			add_child(Star.create(id, STARS[id]))
+
+
+func _near_star(at: Vector3) -> bool:
+	for spot: Vector3 in STARS.values():
+		if Vector2(at.x - spot.x, at.z - spot.z).length() < STAR_ROOM:
+			return true
+	return false
 
 
 ## Collision for a rectangle of floor or platform, as one box rather than one
@@ -178,6 +216,14 @@ func _build_world() -> void:
 	# ---- the terrace both routes arrive at ----
 	_platform(world, RAMP_X.x, STAIR_X.y, -18, -12, TERRACE_TOP)
 
+	# ---- the perch, off the end of the terrace ----
+	world.add_child(Kit.tiles("block-grass-large", _rect(PERCH.position.x,
+		PERCH.end.x, PERCH.position.y, PERCH.end.y, PERCH_TOP, Kit.BLOCK,
+		Rect2i(), 2)))
+	world.add_child(_slab(Vector3(PERCH.size.x, Kit.BLOCK, PERCH.size.y),
+		Vector3(PERCH.position.x + PERCH.size.x * 0.5, PERCH_TOP - Kit.BLOCK * 0.5,
+			PERCH.position.y + PERCH.size.y * 0.5)))
+
 	_decorate(world)
 
 
@@ -232,7 +278,8 @@ func _decorate(world: Node3D) -> void:
 		var at := Transform3D(Basis(), Vector3(x, 0.0, z))
 		at = at.rotated_local(Vector3.UP, rng.randf_range(0.0, TAU))
 		if i % 3 == 0:
-			trees.append(at)
+			if not _near_star(at.origin):
+				trees.append(at)
 		else:
 			flowers.append(at)
 	world.add_child(Kit.tiles("tree-pine", trees))

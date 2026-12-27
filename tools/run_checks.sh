@@ -10,7 +10,7 @@
 cd "$(dirname "$0")/.." || exit 1
 LIMIT=150
 suites=("$@")
-[ ${#suites[@]} -eq 0 ] && suites=(SliceCheck MovementCheck CombatCheck WorldCheck FeelCheck EncounterCheck)
+[ ${#suites[@]} -eq 0 ] && suites=(SliceCheck MovementCheck CombatCheck WorldCheck FeelCheck EncounterCheck ExploreCheck)
 
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
