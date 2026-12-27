@@ -66,12 +66,16 @@ godot --path .
 # Open the editor
 godot -e --path .
 
-# Headless checks (each exits non-zero on failure)
+# Every headless suite at once, about 20 seconds
+./tools/run_checks.sh
+
+# Or one at a time (each exits non-zero on failure)
 godot --headless --path . res://tests/SliceCheck.tscn      # slice regression, 14 assertions
 godot --headless --path . res://tests/MovementCheck.tscn   # movement, geometry, anim states, 62 assertions
 godot --headless --path . res://tests/CombatCheck.tscn     # zombie attack cycle, 19 assertions
-godot --headless --path . res://tests/WorldCheck.tscn      # level geometry, lighting, collision, 29 assertions
+godot --headless --path . res://tests/WorldCheck.tscn      # level geometry, lighting, collision, 30 assertions
 godot --headless --path . res://tests/FeelCheck.tscn       # damage feedback and telegraphs, 25 assertions
+godot --headless --path . res://tests/EncounterCheck.tscn  # swing, runner, spawners, respawn, 44 assertions
 ./tools/check_pipeline.sh                                  # asset pipeline, 11 assertions, needs Blender
 
 # What can Godot actually see of an attached controller? Must be WINDOWED.
@@ -79,6 +83,9 @@ godot --path . res://tests/PadProbe.tscn
 
 # Reimport assets without opening the editor
 godot --headless --import --path .
+
+# Regenerate the combat sounds
+python3 tools/make_sfx.py
 
 # Build the Windows executable
 godot --headless --path . --export-release "Windows Desktop" export/windows/ZombieRomp.exe
@@ -97,7 +104,7 @@ godot --headless --path . --export-release "Windows Desktop" export/windows/Zomb
 | Respawn zombies | F5 | RB |
 
 **Respawn zombies is debug builds only.** Three zombies, each defeated for good, meant restarting the game to try the combat again.
-It restores the level's original spawns and touches nothing else, so hearts and the checkpoint are left alone.
+It restores the level's original spawns, resets the spawners and touches nothing else, so hearts and the checkpoint are left alone.
 The exported Windows build will not respond to it, so a stray shoulder button cannot summon zombies mid-game.
 
 Keyboard cannot produce partial stick deflection, so **movement and camera feel cannot be judged from it**.
@@ -114,6 +121,10 @@ scripts/CharacterAnim.gd    Pure rule picking an animation state from speed and 
                             state. No nodes, so it is testable on its own.
 scripts/CharacterAnimator.gd  Builds the AnimationTree in code and drives it.
 scripts/Impact.gd           Camera shake and hit-stop: the feel of a blow landing.
+scripts/SwingArc.gd         The visible sweep of the player's swing.
+scripts/Sfx.gd              Swing, bonk and hurt sounds.
+scripts/ZombieSpawner.gd    Populates an area when the player comes near.
+scripts/zombie_skin.gdshader  Readable, gore-free zombie skin, with a tint per kind.
 scripts/LandingShadow.gd    Projected marker showing where a jump will land.
 scripts/Daylight.gd         Sky, sun, fog and tone mapping as one coherent setup.
 scripts/Palette.gd          The colours that MEAN something: goal, hazard.
@@ -123,12 +134,14 @@ scripts/Checkpoint.gd       Area3D that records a respawn point.
 
 scenes/player/              Player.tscn - CharacterBody3D + SpringArm3D camera
 scenes/enemies/             Zombie.tscn - CharacterBody3D + NavigationAgent3D
+                            Runner.tscn - inherits Zombie: small, fast, violet
 scenes/levels/              TestLevel.tscn - proving ground, generated in code
 scenes/ui/Hearts.gd         Hearts readout
 scenes/ui/DamageVeil.gd     Red vignette when a heart is lost
+scenes/ui/RespawnIris.gd    Closes over the world on the way back to a checkpoint
 scenes/ui/TuningHUD.gd      Dev overlay for controller tuning, debug builds only
 
-tools/                      Mixamo FBX to glTF pipeline, plus its own checks
+tools/                      Mixamo FBX to glTF pipeline, sound generator, test runner
 tests/                      Headless end-to-end checks, run as scenes
 assets/models/kit/          Kenney Platformer Kit 4.1, 153 pieces, CC0
 assets/                     CC0 art and audio, tracked by git-lfs (168 files)
@@ -423,12 +436,16 @@ Platformer Kit 4.1 is in `assets/models/kit/`, with its licence beside it.
 
 ## Phase 4 - Combat that reads
 
+**Status: everything built and verified on macOS.
+Awaiting a playtest, because the done-when is about him and not about the code.**
+
 - [x] Telegraph the zombie's attack with a wind-up he can see coming
-- [ ] Hit feedback: a flash, a sound, a small screen shake, a pause on impact - **all but the sound**, there is no audio pipeline yet
-- [ ] Make the player's swing visible rather than an invisible hitbox
-- [ ] A second zombie type, slower or faster, so encounters vary
-- [ ] A spawner so areas can be populated without hand-placing every enemy
-- [x] Make losing a heart unmistakable (the gentler respawn is still to do)
+- [x] Hit feedback: a flash, a sound, a small screen shake, a pause on impact
+- [x] Make the player's swing visible rather than an invisible hitbox
+- [x] A second zombie type, slower or faster, so encounters vary
+- [x] A spawner so areas can be populated without hand-placing every enemy
+- [x] Make losing a heart unmistakable, and the way back to a checkpoint gentle
+- [ ] Watch him play and ask him why he lost each heart
 
 **Done when:** he understands why he lost a heart every single time he loses one.
 
@@ -520,10 +537,12 @@ As of **2026-12-23**.
 He walks, runs, jumps with coyote time and a buffered input, long-jumps out of a run, and his legs move at the speed he is really travelling.
 A marker on the ground shows where he will land before he lands.
 
-Three zombies path to him around the terrain and the trees, stop, visibly wind up in hazard red, and strike.
+Zombies path to him around the terrain and the trees, stop, visibly wind up in hazard red, and strike.
 Getting hit freezes the world for a beat, shakes the camera, surges a red vignette at the screen edges, and throws him away from the blow; he then blinks for exactly as long as he cannot be hurt.
-Swinging back bonks the single nearest zombie, which flashes, reels, and bursts into particles.
-Three hearts, a checkpoint marked by a gold beacon, and no way to lose progress.
+Swinging back draws a white arc over the ground it really covers, and bonks the single nearest zombie in front of him, which flashes, reels, and bursts into particles.
+Small violet runners are faster than the walkers but give just as long a warning.
+Two spawners, in the south-east meadow and on the terrace, send zombies climbing out of the ground when he comes near, and stay cleared once beaten.
+Three hearts, a checkpoint marked by a gold beacon, and no way to lose progress: at zero hearts an iris closes and opens again at the checkpoint, with the zombies back where they started.
 
 Renders on Metal 3.2 at a clean frame with **zero errors and zero warnings**.
 
@@ -535,14 +554,14 @@ Renders on Metal 3.2 at a clean frame with **zero errors and zero warnings**.
 | 1 - Movement feel | Built and tunable; **blocked** on a controller macOS will expose |
 | 2 - Character and animation | Done; nobody has watched the full set move yet |
 | 3 - A world that reads | Done |
-| 4 - Combat that reads | In progress - damage feedback and telegraphs landed, no audio yet |
+| 4 - Combat that reads | Built; needs him to play it |
 | 5 and later | Not started |
 
 ### What is blocked, and on what
 
 - **A controller macOS will actually expose.** Wired Xbox pads speak XInput, which macOS has no driver for, so Godot cannot see the PowerA pad that is plugged in. Every movement tuning value in `Player.gd` and the `0.2` deadzone is still an **unvalidated guess**. This blocks the whole of Phase 1.
 - **Running the Windows build.** `ZombieRomp.exe` is built and is a valid self-contained `PE32+` binary, but the `d3d12` path has never executed anywhere.
-- **Audio.** There is no audio pipeline at all, so the sound half of hit feedback and all of Phase 6 are untouched.
+- **Phase 6 audio.** The three combat sounds are generated by `tools/make_sfx.py` and are stand-ins. Kenney's packs have to be downloaded by hand, like the kit was.
 
 ### Honest limits
 
@@ -552,12 +571,14 @@ Renders on Metal 3.2 at a clean frame with **zero errors and zero warnings**.
 
 ### Tests
 
-160 assertions, all passing, no known flakes.
+205 assertions, all passing, no known flakes.
+Run all but the asset pipeline with `./tools/run_checks.sh`.
 
 | Suite | Assertions | Covers |
 | --- | --- | --- |
 | `MovementCheck` | 62 | Movement, geometry, camera, animation states |
-| `WorldCheck` | 29 | Level geometry, lighting, collision, beacons |
+| `EncounterCheck` | 44 | Swing, runner, spawners, sounds, respawn |
+| `WorldCheck` | 30 | Level geometry, lighting, collision, beacons |
 | `FeelCheck` | 25 | Damage feedback, telegraphs, hit-stop |
 | `CombatCheck` | 19 | Zombie attack cycle and pathing |
 | `SliceCheck` | 14 | End-to-end slice regression |

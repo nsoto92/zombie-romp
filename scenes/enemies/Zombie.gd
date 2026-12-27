@@ -13,7 +13,7 @@ extends CharacterBody3D
 ##
 ## There is no death animation or gore: the zombie bursts into particles.
 
-enum State { CHASE, WINDUP, STRIKE, RECOVER }
+enum State { CHASE, WINDUP, STRIKE, RECOVER, EMERGE }
 
 signal struck
 signal windup_started
@@ -22,6 +22,22 @@ signal windup_started
 @export var gravity := 28.0
 @export var turn_speed := 8.0
 @export var repath_interval := 0.25
+
+@export_group("Variant")
+## How one kind is told from another at a glance, together with its size.
+## Never red or gold: see Palette.
+@export var skin_tint := Color.WHITE
+## 0 keeps the model's own colours, 1 replaces them with the tint.
+@export_range(0.0, 1.0) var tint_strength := 0.0
+## Leg speed while moving. See CharacterAnimator.ground_rate.
+@export var leg_rate := 1.0
+
+@export_group("Arriving")
+## Time spent climbing out of the ground, harmless, when a spawner makes one.
+@export var emerge_time := 1.1
+@export var emerge_depth := 1.7
+## Stands still this long after the player respawns, so coming back is calm.
+@export var calm_time := 1.5
 
 @export_group("Attack")
 ## Distance at which the zombie stops chasing and begins its wind-up.
@@ -55,6 +71,7 @@ signal windup_started
 @onready var agent: NavigationAgent3D = $NavigationAgent3D
 @onready var mesh_root: Node3D = $MeshRoot
 @onready var poof: GPUParticles3D = $Poof
+@onready var dirt: GPUParticles3D = $Dirt
 
 var _hit_timer := 0.0
 var _meshes: Array[MeshInstance3D] = []
@@ -66,17 +83,48 @@ var animator := CharacterAnimator.new()
 
 ## glTF carries no loop flag, so Godot imports every clip as one-shot.
 const _LOOPING: PackedStringArray = ["idle", "walk"]
+const _SKIN := preload("res://scripts/zombie_skin.gdshader")
 
 var _player: Node3D
 var _repath := 0.0
 var _timer := 0.0
 var _dying := false
+var _calm := 0.0
+## Where it goes back to when the player respawns. INF until it has settled.
+var _home := Vector3.INF
 
 
 func _ready() -> void:
 	add_to_group(&"zombies")
 	_player = get_tree().get_first_node_in_group(&"player")
 	_setup_animation()
+	dirt.material_override = Palette.dirt()
+	GameState.player_respawned.connect(_go_home)
+
+
+## Climb out of the ground here. Called by a spawner after placing it.
+func emerge() -> void:
+	state = State.EMERGE
+	_timer = emerge_time
+	mesh_root.position.y = -emerge_depth
+	dirt.emitting = true
+	if _player != null:
+		var to := _player.global_position - global_position
+		mesh_root.rotation.y = atan2(to.x, to.z)
+
+
+## Back to where it started, so the checkpoint is never camped by whatever
+## chased him there. Happens behind the closed iris, so it is not seen.
+func _go_home() -> void:
+	if _dying or not _home.is_finite():
+		return
+	state = State.CHASE
+	mesh_root.position.y = 0.0
+	dirt.emitting = false
+	velocity = Vector3.ZERO
+	global_position = _home
+	_calm = calm_time
+	_repath = 0.0
 
 
 ## Silent when the model is absent, so the scene still runs with no art.
@@ -91,6 +139,7 @@ func _setup_animation() -> void:
 	CharacterAnimator.apply_loops(ap, _LOOPING)
 	var stride := CharacterAnimator.read_stride(
 		"res://assets/models/zombie/zombie.stride.json")
+	animator.ground_rate = leg_rate
 	# The attack clip is time-scaled to the whole commit cycle, so the
 	# visible wind-up finishes exactly as the strike lands.
 	add_child(animator.build(ap, ["idle", "walk"], stride, "attack", {},
@@ -98,13 +147,35 @@ func _setup_animation() -> void:
 
 	for m in model.find_children("*", "MeshInstance3D", true, false):
 		_meshes.append(m)
+		_tint(m)
 	_flash_mat = StandardMaterial3D.new()
 	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 
 
+## Dresses the model in the shared zombie skin.
+##
+## The imported materials arrive fully METALLIC with no metallic map, and metal
+## has no colour of its own, so every zombie rendered as a black silhouette.
+## The shader also hides the gore painted into the texture; see it for why.
+func _tint(m: MeshInstance3D) -> void:
+	for i in m.mesh.get_surface_count():
+		var source := m.get_active_material(i) as BaseMaterial3D
+		if source == null:
+			continue
+		var mat := ShaderMaterial.new()
+		mat.shader = _SKIN
+		mat.set_shader_parameter(&"albedo_tex", source.albedo_texture)
+		mat.set_shader_parameter(&"normal_tex", source.normal_texture)
+		mat.set_shader_parameter(&"tint", skin_tint)
+		mat.set_shader_parameter(&"tint_strength", tint_strength)
+		m.set_surface_override_material(i, mat)
+
+
 func _physics_process(delta: float) -> void:
+	if not _home.is_finite():
+		_home = global_position
 	if _dying:
 		# Still simulated while reeling, so the knockback actually carries it and
 		# the stagger clip gets driven. Returning early here is what made a hit
@@ -145,6 +216,14 @@ func _physics_process(delta: float) -> void:
 			_hold()
 			_timer -= delta
 			if _timer <= 0.0:
+				state = State.CHASE
+		State.EMERGE:
+			_hold()
+			_timer -= delta
+			var left := clampf(_timer / maxf(emerge_time, 0.001), 0.0, 1.0)
+			mesh_root.position.y = -emerge_depth * left * left
+			if _timer <= 0.0:
+				dirt.emitting = false
 				state = State.CHASE
 
 	_update_anim()
@@ -189,7 +268,9 @@ func _hold() -> void:
 
 
 func _chase(delta: float) -> void:
-	if _player == null:
+	_calm = maxf(0.0, _calm - delta)
+	# Also leaves him be once he is down: piling on a beaten six-year-old is mean.
+	if _player == null or _calm > 0.0 or GameState.respawning:
 		_hold()
 		return
 
@@ -249,7 +330,8 @@ func _enter_strike() -> void:
 ## cycle, so the tell still completes as the strike lands.
 func _update_anim() -> void:
 	animator.update(Vector2(velocity.x, velocity.z).length(), is_on_floor(),
-		velocity.y, state != State.CHASE, -1.0, _dying)
+		velocity.y, state in [State.WINDUP, State.STRIKE, State.RECOVER],
+		-1.0, _dying)
 
 
 ## A coloured wash over every mesh of the model, 0 to 1. Uses material_overlay
@@ -273,6 +355,8 @@ func bonk(from := Vector3.INF) -> void:
 		return
 	_dying = true
 	_hit_timer = hit_reaction_time
+	mesh_root.position.y = 0.0
+	dirt.emitting = false
 	# Out of the enemy layer at once, so a reeling zombie can be neither hit
 	# again nor land the strike it was winding up.
 	set_collision_layer_value(3, false)

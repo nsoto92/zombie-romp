@@ -12,15 +12,24 @@ signal health_changed(current: int, maximum: int)
 ## player can be knocked away from it rather than merely losing a number.
 signal took_damage(from: Vector3)
 signal player_died
+## He is on his way back to the checkpoint, but has not moved yet.
+signal respawn_started
 signal player_respawned
 
 const MAX_HEARTS := 3
 const INVULNERABLE_TIME := 1.2
+## How long the way back takes. Long enough for RespawnIris to finish closing,
+## so the move itself is never seen.
+const RESPAWN_DELAY := 0.8
 
 var hearts: int = MAX_HEARTS
 var checkpoint: Transform3D = Transform3D.IDENTITY
 
+## True from the last heart going until he is standing at the checkpoint.
+var respawning := false
+
 var _invulnerable_until: float = 0.0
+var _respawn_id := 0
 
 
 func _now() -> float:
@@ -28,7 +37,7 @@ func _now() -> float:
 
 
 func is_invulnerable() -> bool:
-	return _now() < _invulnerable_until
+	return respawning or _now() < _invulnerable_until
 
 
 func set_checkpoint(xform: Transform3D) -> void:
@@ -54,7 +63,24 @@ func heal(amount: int = 1) -> void:
 	health_changed.emit(hearts, MAX_HEARTS)
 
 
+## The gentle way back: a beat to see what happened, then respawn().
+## Safe to call every frame, which falling out of the world does.
+func request_respawn() -> void:
+	if respawning:
+		return
+	respawning = true
+	_respawn_id += 1
+	var id := _respawn_id
+	respawn_started.emit()
+	await get_tree().create_timer(RESPAWN_DELAY).timeout
+	# Something may have respawned him outright in the meantime.
+	if respawning and id == _respawn_id:
+		respawn()
+
+
+## Immediate. Gameplay should use request_respawn().
 func respawn() -> void:
+	respawning = false
 	hearts = MAX_HEARTS
 	_invulnerable_until = _now() + INVULNERABLE_TIME
 	health_changed.emit(hearts, MAX_HEARTS)

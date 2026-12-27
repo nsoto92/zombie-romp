@@ -60,7 +60,8 @@ func _run() -> void:
 	# Combat: a swing removes a zombie standing in the hitbox.
 	var victim: CharacterBody3D = zombies[1]
 	if is_instance_valid(victim):
-		victim.global_position = player.global_position + Vector3(0, 0, -1.0)
+		# In front of the MODEL, not wherever the hitbox happens to be.
+		victim.global_position = player.global_position + ModelProbe.forward(player)
 		await get_tree().create_timer(0.4).timeout
 		var hitbox: Area3D = player.get_node("MeshRoot/AttackArea")
 		var overlaps: int = hitbox.get_overlapping_bodies().size()

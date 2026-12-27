@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scenes/levels/TestLevel.gd" id="1_level"]
 [ext_resource type="PackedScene" path="res://scenes/player/Player.tscn" id="2_player"]
@@ -6,6 +6,8 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/HUD.tscn" id="4_hud"]
 [ext_resource type="Script" path="res://scripts/Checkpoint.gd" id="5_checkpoint"]
 [ext_resource type="PackedScene" path="res://scenes/ui/TuningHUD.tscn" id="6_tuning"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/Runner.tscn" id="7_runner"]
+[ext_resource type="Script" path="res://scripts/ZombieSpawner.gd" id="8_spawner"]
 
 [sub_resource type="ProceduralSkyMaterial" id="Sky_mat"]
 sky_horizon_color = Color(0.65, 0.65, 0.7, 1)
@@ -57,6 +59,17 @@ position = Vector3(6, 0.2, -3)
 
 [node name="Zombie3" parent="Zombies" instance=ExtResource("3_zombie")]
 position = Vector3(2, 0.2, 8)
+
+[node name="MeadowSpawner" type="Node3D" parent="."]
+position = Vector3(13, 0, 12)
+script = ExtResource("8_spawner")
+kinds = Array[PackedScene]([ExtResource("7_runner"), ExtResource("3_zombie")])
+
+[node name="TerraceSpawner" type="Node3D" parent="."]
+position = Vector3(2, 3, -15)
+script = ExtResource("8_spawner")
+kinds = Array[PackedScene]([ExtResource("3_zombie"), ExtResource("7_runner")])
+total = 2
 
 [node name="Checkpoint" type="Area3D" parent="."]
 position = Vector3(0, 1, 0)

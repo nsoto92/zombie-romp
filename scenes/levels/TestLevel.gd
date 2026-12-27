@@ -256,7 +256,9 @@ func respawn_zombies() -> void:
 		var z: Node3D = ZOMBIE.instantiate()
 		zombies.add_child(z)
 		z.transform = spawn
-	print("[debug] respawned %d zombies" % _spawns.size())
+	for s in get_tree().get_nodes_in_group(&"spawners"):
+		(s as ZombieSpawner).reset()
+	print("[debug] respawned %d zombies and reset the spawners" % _spawns.size())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -269,4 +271,4 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(_delta: float) -> void:
 	if player != null and player.global_position.y < fall_limit:
-		GameState.respawn()
+		GameState.request_respawn()

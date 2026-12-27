@@ -35,6 +35,12 @@ var _attack_scale := 1.0
 var _has_hit := false
 var _hit_scale := 1.0
 
+## Playback rate of the locomotion clips. Leave at 1.0 for anything whose clips
+## cover its real speed; raise it for a character that moves much faster than
+## its fastest clip was authored for, whose feet would otherwise skate.
+## Set before build().
+var ground_rate := 1.0
+
 ## stride maps clip name to the natural ground speed the clip was authored at.
 ## Clips absent from it, or standing still, sit at 0.
 static func read_stride(path: String) -> Dictionary:
@@ -88,6 +94,8 @@ func build(anim_player: AnimationPlayer, ground_clips: PackedStringArray,
 	blend.max_space = maxf(top, 0.001)
 
 	var root := AnimationNodeBlendTree.new()
+	if ground_rate != 1.0:
+		root.add_node("ground_rate", AnimationNodeTimeScale.new())
 	root.add_node(GROUND, blend)
 
 	var inputs: PackedStringArray = [GROUND]
@@ -140,12 +148,18 @@ func build(anim_player: AnimationPlayer, ground_clips: PackedStringArray,
 	root.add_node("select", select)
 	for i in range(inputs.size()):
 		root.connect_node("select", i, inputs[i])
+	if ground_rate != 1.0:
+		root.disconnect_node("select", 0)
+		root.connect_node("ground_rate", 0, GROUND)
+		root.connect_node("select", 0, "ground_rate")
 	root.connect_node("output", 0, "select")
 
 	tree = AnimationTree.new()
 	tree.tree_root = root
 	tree.anim_player = anim_player.get_path()
 	tree.active = true
+	if ground_rate != 1.0:
+		tree.set("parameters/ground_rate/scale", ground_rate)
 	if _attack_scale != 1.0:
 		tree.set("parameters/%s/scale" % ATTACK, _attack_scale)
 	if _hit_scale != 1.0:
