@@ -28,6 +28,26 @@ const GRID := 1.0
 ## Height of one full block, the unit the whole kit is designed around.
 const BLOCK := 1.0
 
+## Horizontal overscale applied to every tile.
+##
+## Blocks are 1.082 across on a 1.0 grid, so neighbours overlap by only 0.041 a
+## side. The chamfer along a block's top edge is DEEPER than that, so the
+## bevels never close: every join keeps a groove, and wherever four blocks meet
+## at a corner there is a V-shaped notch with the dirt texture visible through
+## it. Across a whole floor that reads as holes at regular intervals.
+##
+## Widening each tile buries its chamfer in its neighbour. Measured rather than
+## guessed: at 1.04 the corner notch is still clearly there, at 1.08 it is
+## gone. Applied in X and Z ONLY, never Y, so surface heights stay exactly
+## where the collision boxes say they are.
+const SNUG := 1.08
+
+
+## The basis for a floor or platform tile.
+static func tile_basis(quarter_turns := 0) -> Basis:
+	return Basis().rotated(Vector3.UP, quarter_turns * PI * 0.5) \
+		.scaled(Vector3(SNUG, 1.0, SNUG))
+
 enum Body {
 	NONE,	  ## decoration: flowers, signs, anything you walk through
 	BOX,	  ## cubes and slabs, by far the most common
@@ -106,6 +126,46 @@ static func solid(piece: String, body := Body.BOX) -> StaticBody3D:
 	cs.position = m.get_aabb().position + m.get_aabb().size * 0.5
 	sb.add_child(cs)
 	return sb
+
+
+## Collision for a field of tiles: ONE body carrying one shape per placement.
+##
+## Paired with tiles() for anything that looks solid. A railing you can walk
+## straight through is worse than no railing, because it reads as a barrier and
+## then lies about it. One body rather than one per piece keeps the node count
+## down; shapes built from the same placements as the meshes means the two
+## cannot drift apart.
+##
+## `shape_size` overrides the mesh bounds, for pieces whose silhouette is not
+## what should block you: a tree should stop you at its trunk, not at the full
+## width of its canopy.
+static func solid_field(piece: String, placements: Array[Transform3D],
+		shape_size := Vector3.ZERO) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "Solid_%s" % piece
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var m := mesh(piece)
+	if m == null:
+		return body
+
+	var bounds := m.get_aabb()
+	var size := shape_size if shape_size != Vector3.ZERO else bounds.size
+	var box := BoxShape3D.new()
+	box.size = size
+	# Sits on its own origin like every kit piece, so the box centre is half a
+	# height up, not at the feet.
+	var lift := Vector3(0.0, size.y * 0.5, 0.0)
+
+	for at in placements:
+		var cs := CollisionShape3D.new()
+		cs.shape = box
+		# Orthonormalised: a scaled collision shape is a Godot warning and a
+		# source of subtle physics error, and tiles carry the SNUG overscale.
+		var basis := at.basis.orthonormalized()
+		cs.transform = Transform3D(basis, at.origin + lift)
+		body.add_child(cs)
+	return body
 
 
 ## Decoration with no collision at all.

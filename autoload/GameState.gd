@@ -7,6 +7,10 @@ extends Node
 ## with full hearts. There is no game over and no lost collectibles.
 
 signal health_changed(current: int, maximum: int)
+## Emitted only when a hit actually LANDS, unlike health_changed, which also
+## fires on healing and on respawn. Carries where the blow came from, so the
+## player can be knocked away from it rather than merely losing a number.
+signal took_damage(from: Vector3)
 signal player_died
 signal player_respawned
 
@@ -32,11 +36,13 @@ func set_checkpoint(xform: Transform3D) -> void:
 
 
 ## Returns true if the hit actually landed (false while invulnerable).
-func take_damage(amount: int = 1) -> bool:
+## `from` is where the blow came from, for knockback and screen feedback.
+func take_damage(amount: int = 1, from := Vector3.INF) -> bool:
 	if is_invulnerable():
 		return false
 	hearts = maxi(0, hearts - amount)
 	_invulnerable_until = _now() + INVULNERABLE_TIME
+	took_damage.emit(from)
 	health_changed.emit(hearts, MAX_HEARTS)
 	if hearts <= 0:
 		player_died.emit()

@@ -29,6 +29,9 @@ const PIT := Rect2i(-16, -6, 6, 12)
 const STAIR_X := Vector2i(9, 15)
 ## Ramp: 0.5 rises, which a zombie can climb.
 const RAMP_X := Vector2i(-10, -4)
+## How wide a tree stops you. The canopy is nearly a metre across; the trunk
+## is the part that should block.
+const TRUNK := 0.34
 ## Half-width of the gap left in the pit railing, marking where to jump.
 const GATE := 2.0
 ## The raised terrace both routes lead to.
@@ -99,10 +102,7 @@ func _rect(x0: int, x1: int, z0: int, z1: int, top: float,
 		for z in range(z0, z1, step):
 			if skip.has_area() and skip.has_point(Vector2i(x, z)):
 				continue
-			var basis := Basis()
-			if spin:
-				basis = basis.rotated(Vector3.UP,
-					_rng.randi_range(0, 3) * PI * 0.5)
+			var basis := Kit.tile_basis(_rng.randi_range(0, 3) if spin else 0)
 			out.append(Transform3D(basis,
 				Vector3(x + half, top - height, z + half)))
 	return out
@@ -123,7 +123,7 @@ func _platform(world: Node3D, x0: int, x1: int, z0: int, z1: int,
 		for x in range(x0, x1, step):
 			for z in range(z0, z1, step):
 				if x == x0 or x + step >= x1 or z == z0 or z + step >= z1:
-					faces.append(Transform3D(Basis(), Vector3(
+					faces.append(Transform3D(Kit.tile_basis(), Vector3(
 						x + step * 0.5, level - Kit.BLOCK, z + step * 0.5)))
 		level -= Kit.BLOCK
 	world.add_child(Kit.tiles("block-grass-large", faces))
@@ -181,8 +181,13 @@ func _build_world() -> void:
 	_decorate(world)
 
 
-## Dressing. None of it is solid: a six-year-old running into an invisible
-## flower is worse than one running through it.
+## Dressing.
+##
+## Anything that LOOKS solid is solid. A railing you can walk through is worse
+## than no railing: it reads as a barrier and then lies, and the one place that
+## matters is the edge of the pit. Ground cover stays walk-through, because a
+## six-year-old stopped dead by an invisible flower is worse than one running
+## over it.
 func _decorate(world: Node3D) -> void:
 	# A fence along the pit edge. Red and gold are spoken for, so the warning
 	# here is a physical barrier you can see, not a colour.
@@ -204,6 +209,9 @@ func _decorate(world: Node3D) -> void:
 		rail.append(Transform3D(Basis(), Vector3(x + 0.5, 0.0, PIT.position.y - 0.05)))
 		rail.append(Transform3D(Basis(), Vector3(x + 0.5, 0.0, PIT.end.y + 0.05)))
 	world.add_child(Kit.tiles("fence-straight", rail))
+	# Solid, so the railing actually rails. It is only 0.4 high, so he can
+	# still hop it deliberately; what he cannot do is wander through it.
+	world.add_child(Kit.solid_field("fence-straight", rail))
 
 	var trees: Array[Transform3D] = []
 	var flowers: Array[Transform3D] = []
@@ -228,6 +236,10 @@ func _decorate(world: Node3D) -> void:
 		else:
 			flowers.append(at)
 	world.add_child(Kit.tiles("tree-pine", trees))
+	# Stopped at the trunk, not at the full span of the canopy: being blocked
+	# by a branch half a metre over your head is maddening.
+	world.add_child(Kit.solid_field("tree-pine", trees,
+		Vector3(TRUNK, 2.0, TRUNK)))
 	world.add_child(Kit.tiles("flowers", flowers))
 
 

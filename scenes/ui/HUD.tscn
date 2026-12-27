@@ -1,8 +1,15 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scenes/ui/Hearts.gd" id="1_hearts"]
+[ext_resource type="Script" path="res://scenes/ui/DamageVeil.gd" id="2_veil"]
 
 [node name="HUD" type="CanvasLayer"]
+
+[node name="DamageVeil" type="TextureRect" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("2_veil")
 
 [node name="Hearts" type="Label" parent="."]
 offset_left = 24.0

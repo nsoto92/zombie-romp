@@ -81,9 +81,23 @@ extends CharacterBody3D
 ## now waits for the arm to come through.
 @export_range(0.0, 1.0) var attack_contact := 0.45
 
+@export_group("Getting hit")
+## Shoved away from whatever hit him. He should not merely lose a number; the
+## blow should move him, so the cause is obvious and spatial.
+@export var damage_knockback := 6.5
+@export var damage_lift := 3.2
+## Camera trauma, 0 to 1. Taking a hit is the most violent thing in the game.
+@export var damage_trauma := 0.8
+## Trauma from landing a hit, which should feel good but not alarming.
+@export var swing_trauma := 0.22
+## Blinks this many times a second while invulnerable, so the window when he
+## cannot be hurt is visible rather than merely true.
+@export var blink_rate := 9.0
+
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
 @onready var mesh_root: Node3D = $MeshRoot
+@onready var camera: Camera3D = $CameraPivot/SpringArm3D/Camera3D
 @onready var attack_area: Area3D = $MeshRoot/AttackArea
 
 var input := PlayerInput.new(-1)
@@ -98,6 +112,7 @@ var fall_blend := 0.0
 var _falling_for := 0.0
 var animator := CharacterAnimator.new()
 var landing := LandingShadow.new()
+var impact := Impact.new()
 
 ## Metres between the character's feet and the ground below, -1.0 over a drop
 ## with no floor in range. Public so the overlay can show it.
@@ -117,6 +132,7 @@ var _recenter_target := 0.0
 func _ready() -> void:
 	add_to_group(&"player")
 	GameState.set_checkpoint(global_transform)
+	GameState.took_damage.connect(_on_took_damage)
 	GameState.player_died.connect(_on_died)
 	GameState.player_respawned.connect(_on_respawned)
 	_setup_animation()
@@ -131,6 +147,8 @@ func _physics_process(delta: float) -> void:
 	_update_movement(delta)
 	move_and_slide()
 	_update_anim_state()
+	impact.update(delta, camera)
+	_update_blink()
 	# After the move, so the marker is never a frame behind the character.
 	height_above_ground = landing.follow(
 		get_world_3d(), global_position, get_rid())
@@ -257,6 +275,38 @@ func _update_attack(delta: float) -> void:
 		_swing()
 
 
+## Shoved away from the blow, shaken, and the world frozen for a moment.
+##
+## Three channels at once on purpose. Any one of them can be missed: the shake
+## if he is mid-jump, the veil if he blinks, the knockback if he was already
+## moving. Together they are unmissable, which is the whole requirement.
+func _on_took_damage(from: Vector3) -> void:
+	impact.add(damage_trauma)
+
+	var away := global_position - from
+	away.y = 0.0
+	if not from.is_finite() or away.length_squared() < 0.0001:
+		# Struck from exactly underfoot, or by something with no position:
+		# shove him backwards rather than nowhere.
+		away = -Vector3(sin(mesh_root.rotation.y), 0.0, cos(mesh_root.rotation.y))
+	away = away.normalized()
+	velocity = Vector3(away.x * damage_knockback, damage_lift,
+		away.z * damage_knockback)
+
+	Impact.hitstop(get_tree())
+
+
+## Blinks while invulnerable, then makes sure he is left visible. Tying this to
+## is_invulnerable() rather than to a timer of its own means it can never
+## disagree with whether he can actually be hurt.
+func _update_blink() -> void:
+	if GameState.is_invulnerable():
+		var phase := Time.get_ticks_msec() / 1000.0 * blink_rate
+		mesh_root.visible = fmod(phase, 1.0) < 0.5
+	elif not mesh_root.visible:
+		mesh_root.visible = true
+
+
 ## Bonks the single nearest target inside the hitbox.
 ##
 ## Reads whatever is ALREADY inside the area. Toggling Area3D.monitoring on at
@@ -282,6 +332,8 @@ func _swing() -> void:
 	if target != null:
 		# Pass the hitbox centre so the zombie reels away from the blow.
 		target.bonk(centre)
+		impact.add(swing_trauma)
+		Impact.hitstop(get_tree(), 0.05, 0.08)
 
 
 func _update_movement(delta: float) -> void:

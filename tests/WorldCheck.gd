@@ -154,6 +154,49 @@ func _run() -> void:
 		"%d bodies" % bodies.size())
 
 
+
+	# ---- things that look solid are solid ----
+	# A railing you can walk through is worse than no railing: it reads as a
+	# barrier and then lies about it, at the one edge where falling matters.
+	var walker: CharacterBody3D = level.get_node("Player")
+	walker.set_physics_process(false)
+
+	var pushed := func(from: Vector3, dir: Vector3, steps := 90) -> Vector3:
+		walker.global_position = from
+		walker.velocity = Vector3.ZERO
+		for _i in steps:
+			walker.velocity = Vector3(dir.x, -1.0, dir.z)
+			walker.move_and_slide()
+		return walker.global_position
+
+	# The pit railing runs along x = -9.95; the gate is the middle four units.
+	var at_rail: Vector3 = pushed.call(Vector3(-8.0, 0.1, -4.0), Vector3(-4, 0, 0))
+	_check("the pit railing actually rails", at_rail.x > -9.9,
+		"ended at x %.2f, rail at -9.95" % at_rail.x)
+
+	# But the gap left in it must still be a way through, or the pit becomes
+	# scenery he can never reach.
+	var at_gate: Vector3 = pushed.call(Vector3(-8.0, 0.1, 0.0), Vector3(-4, 0, 0))
+	_check("the gate in the railing is still a way through", at_gate.x < -10.0,
+		"ended at x %.2f" % at_gate.x)
+
+	var trunks: Array = region.find_children("Solid_tree-pine", "", true, false)
+	_check("trees are solid", not trunks.is_empty())
+	if not trunks.is_empty():
+		var trunk: Vector3 = (trunks[0].get_child(0) as CollisionShape3D).global_position
+		trunk.y = 0.1
+		var at_tree: Vector3 = pushed.call(trunk + Vector3(2.5, 0, 0), Vector3(-4, 0, 0))
+		_check("a tree stops you", at_tree.x > trunk.x + 0.1,
+			"trunk at %.2f, ended at %.2f" % [trunk.x, at_tree.x])
+		# Stopped at the trunk, not at the span of the canopy.
+		_check("a tree stops you at its trunk, not at its canopy",
+			at_tree.x < trunk.x + 0.75, "ended %.2f from trunk" % (at_tree.x - trunk.x))
+
+	# Ground cover must NOT block: a six-year-old stopped dead by an invisible
+	# flower is worse than one running straight over it.
+	_check("ground cover is not solid",
+		region.find_children("Solid_flowers", "", true, false).is_empty())
+
 	print("")
 	if failures.is_empty():
 		print("All checks passed.")
